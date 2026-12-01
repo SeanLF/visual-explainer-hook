@@ -7,7 +7,7 @@ H=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")   # this repo's hook/
 # Runtime data (session logs, explainer journals, run views) lives OUTSIDE the repo: git clean or a push never touches it.
 D=${XDG_STATE_HOME:-$HOME/.local/state}/visual-explainer-hook   # never under the pages: a /tmp output dir would drop the models file and idle journals
 OUT=${VISUAL_EXPLAINER_OUTPUT_DIR:-$HOME/.agents/diagrams}   # pages: upstream's output variable and default
-VE=$H/../plugins/visual-explainer   # this fork's VE, whose docs put auto-layout figures first
+VE=$H/../plugins/visual-explainer   # this fork's VE: its kit renders the page
 export VISUAL_EXPLAINER_WIDTHS=1280   # pages open on the desktop: no 390px phone pass in the visual check (HISTORY decision 19)
 
 # Foreground: grab the hook JSON and detach, so Claude never waits and session exit does not kill us.
@@ -59,18 +59,13 @@ if [ -n "$cs" ] && ! grep -qxF "## compact $(jq -r .u <<<"$cs")" "$L" 2>/dev/nul
 end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mask <<<"$prompt")" "$(mask <<<"$reply")" | append)
 
 # Rules (contract.md) REPLACE pi's own coding-assistant prompt, whose "inspect files" role and pi-doc pointers made
-# explainers wander; --no-skills drops pi's skill list. VE docs follow, each labelled with its path so the model
-# can tell a preloaded doc from one it has not seen. All static, so the prefix stays cache-friendly.
-# Preloaded: the references every page may need (user's call, ~21:30; cached after a segment's first run).
-# Not preloaded: slides/video and plans/machines (the explainer never makes decks, plans, or walks code), and
-# diagrams.md (the hand-drawn SVG manual), read on demand since 23:30: M3 copied its SVG template on 30 of 30 pages.
-# Tools are read + write (read came back at ~04:20, unlimited by the user's call).
-sys=(--system-prompt "$(cat "$H/contract.md")" --no-skills)
-for doc in SKILL.md references/{style-guide,kit,motion,themes,extras}.md; do
-  sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
+# explainers wander; --no-skills drops pi's skill list. The format sheet (format.md) follows: the reply IS the page,
+# Markdown with flow / compare / bars blocks, and page.mjs + the kit lay it out (HISTORY decision 22), so no VE docs
+# are preloaded and the model writes no HTML. All static, so the prefix stays cache-friendly.
+sys=(--system-prompt "$(cat "$H/contract.md")" --append-system-prompt "$(cat "$H/format.md")" --no-skills)
 
 cd "$D" || exit 1   # fixed cwd: pi puts cwd in the system prompt
-mkdir -p runs
+mkdir -p runs "$OUT"   # the reply is written to $OUT/<page>.md
 # The explainer's context mirrors the parent's: one segment per session, from the session start or the parent's
 # latest compact summary, no size cap (user's call; the parent compacts before its window fills).
 c=$(grep -nE '^## compact [0-9a-f-]{36}$' "$L" | tail -1)   # "<line>:## compact <uuid>", empty before any compact
@@ -80,11 +75,11 @@ first=${c%%:*}; seg=${c##* }
 # No bash tool: log text is untrusted input, so the explainer cannot run anything; this script renders.
 explain() {
   local tag=$1 model=$2; shift 2
-  local page="$id-$tag" J="$D/sessions/$sid.${seg:-start}-$tag.jsonl" view="$D/runs/$id-$tag.jsonl" res pos before new=
+  local page="$id-$tag" J="$D/sessions/$sid.${seg:-start}-$tag.jsonl" view="$D/runs/$id-$tag.jsonl" res pos before new= pm check=
   # Append-only conversation, one pi journal per segment: each run adds only the log lines written since the last
   # run, as a NEW user message, so the previous request is an exact prefix of this one and MiniMax's prefix cache
   # hits (measured 2026-11-14 ~21:00). Rewriting one big user message every run missed it every time.
-  # Cost: the explainer's own page writes stay in its context (~3k tokens per turn) until the parent compacts.
+  # Cost: the explainer's own pages (its replies) stay in its context (~3k tokens per turn) until the parent compacts.
   mkdir -p "$D/sessions"; exec 8>>"$J.pos"; flock 8   # one run at a time per journal, or overlapping turns interleave it
   # Context cap (user's call: 512k tokens of M3's 1M): the explainer's own pages pile up in the journal, so past the
   # cap start over from the log alone (pages dropped). Costs one cache miss; editing history instead would break it.
@@ -100,41 +95,40 @@ explain() {
   printf '{"type":"session","version":3,"id":"%s","timestamp":"%s","cwd":"%s"}\n' "$page" "$(date -u +%FT%T.000Z)" "$D" >"$view"
   # '→ page:' lines are left out: the journal already holds those pages as the explainer's own replies.
   [ "$end" -gt "$pos" ] && new=$(sed -n "$((pos + 1)),${end}p" "$L" | grep -v '^→ page:')
-  # The varying part (entry id, page path) goes LAST, after the log lines.
-  # "Figures:" restates the docs' auto-layout-first rule near the end of each page request (HISTORY decisions 14, 18).
-  # The format below is single-quoted: an apostrophe in its text breaks the live hook.
-  if res=$(printf '<log>\n%s\n</log>\n\nExplain ONLY entry "## %s". Page source path: %s\nFigures: draw every figure with auto-layout: <ve-flow> for boxes and arrows, <ve-bars> / <ve-waffle> / <ve-stack> for numbers, .kpis only for a number that is itself the finding, .ve-table for rows, CSS grid for cards and timelines. Hand-drawn <svg> only when truly needed, that is, when auto-layout cannot show the figure at all; then read references/diagrams.md first.\nFinal reply: "%s.html | <title>", or SKIP.\n' \
-      "$new" "$id" "$OUT/$page.src.html" "$page" \
-    | "$@" pi -p --model "$model" --tools read,write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
-    [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"; fi   # on failure pos stays, so the next run resends these lines
+  # The varying part (entry id) goes LAST, after the log lines. Tools: read only (explainers explain, never verify).
+  local md="$OUT/$page.md"
+  if printf '<log>\n%s\n</log>\n\nExplain ONLY entry "## %s".\n' "$new" "$id" \
+    | "$@" pi -p --model "$model" --tools read --no-context-files "${sys[@]}" --session "$J" >"$md" 2>"$md.err"; then
+    [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"
+    if [ "$(head -c 4 "$md")" = SKIP ]; then res=SKIP; rm -f "$md"
+    elif grep -q '^# ' "$md"; then res="$page.html | $(grep -m1 '^# ' "$md" | sed 's/^# //')"
+    else res="ERROR no page in the reply"; fi
+  else res=$(cat "$md" "$md.err" | grep . | tail -1); rm -f "$md"; fi   # on failure pos stays, so the next run resends these lines
+  cat "$md.err"; rm -f "$md.err"
+  # pi runs a level the provider hides as the next one up, silently (HISTORY mistake 13): log it, never trust the suffix
+  local want=${model##*:} got; [ "$want" = "$model" ] && want=
+  got=$(jq -r 'select(.type=="thinking_level_change") | .thinkingLevel' "$J" 2>/dev/null | tail -1)
+  [ -n "$want" ] && [ -n "$got" ] && [ "$want" != "$got" ] && echo "ERROR thinking $want ran as $got: $page"
   # first_cacheRead ≈ the whole previous request on step 1 means the cross-turn cache hit.
   tail -n +$((before + 1)) "$J" | jq -sc --arg id "$page" '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage]
     | {id: $id, steps: length, first_cacheRead: .[0].cacheRead, first_input: .[0].input,
        input: (map(.input) | add), cacheRead: (map(.cacheRead) | add), output: (map(.output) | add)}' >>"$D/usage.log"
-  if [ -f "$OUT/$page.src.html" ]; then
-    # No --open here: render opens even a page that failed its visual check, so a repaired page opened twice.
-    out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); ok=$?
-    # A malformed kit link (e.g. data-ve-kit">) renders "as given": no kit CSS, no visual check, exit 0. Repair it too.
-    # A skipped check (no playwright, no browser) is no pass (HISTORY mistake 6); the explainer cannot fix it, so log it.
-    grep -q 'Visual check skipped' <<<"$out" && echo "ERROR visual check skipped: $page"
-    grep -q 'no kit marker' <<<"$out" && { ok=1; out+=$'\n✗ no kit marker: <head> needs exactly <link rel="stylesheet" href="kit.css" data-ve-kit>'; }
-    # An arrow under a box reads as passing through it, and the visual check passes it: repair it too (kit ⚠ "runs under box").
-    grep -q 'runs under box' <<<"$out" && ok=1
-    [ "$ok" = 0 ] || {
-      echo "first render (sent back for repair):"; grep -E '✗|runs under box' <<<"$out"   # problem lines only, to measure the repair
-      # One repair round: with no bash the explainer never sees render errors, so pass them back in the same journal,
-      # minus the "Look at: <sheet>" line: the docs say to view the sheet, and reading the PNG costs a step and tokens.
-      # edit lets a small fix skip rewriting the whole page (HISTORY decision 19).
-      printf 'Render failed:\n%s\nFix the page at %s: edit the broken parts, or write the whole fixed page. Then reply with the same one line.\n' \
-          "$(grep -v 'Look at:' <<<"$out")" "$OUT/$page.src.html" \
-        | "$@" pi -p --model "$model" --tools read,write,edit --no-context-files "${sys[@]}" --session "$J" >/dev/null 2>&1
-      out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); }
-    echo "$out"
+  if [ "${res%% *}" = "$page.html" ]; then
+    # page.mjs lays the reply out as kit tags (a block it cannot read stays plain text and logs UNPARSED); the kit renders
+    # it and runs the visual check. A ✗ is logged, never sent back: no repair round, no second model call (decision 22).
+    pm=$(node "$H/page.mjs" "$md" "$OUT/$page.src.html" 2>&1); [ -n "$pm" ] && echo "$pm"
+    out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); echo "$out"
+    # the three checks per page (decision 22): ✗ lines, unread blocks, and kept = the reply's facts found on the page
+    check=$(jq -nc --argjson x "$(grep -c '✗' <<<"$out")" --argjson u "$(grep -c UNPARSED <<<"$pm")" \
+      --arg k "$(node "$H/kept.mjs" <(mask <<<"$reply") "$OUT/$page.src.html")" '{type: "check", timestamp: (now | todate), x: $x, unparsed: $u, kept: ($k | split(" ") | map(tonumber))}')
+    echo "check $page $check"
+    grep -q 'Visual check skipped' <<<"$out" && echo "ERROR visual check skipped: $page"   # no check is no pass (HISTORY mistake 6)
+    grep -qE '✗|runs under box' <<<"$out" && echo "ERROR visual check failed: $page"
     # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does
     [ -f "$OUT/$page.html" ] && setsid -f xdg-open "$OUT/$page.html" >/dev/null 2>&1
   fi
   { head -1 "$view"; head -"$before" "$J" | grep -m2 -E '"type":"(model_change|thinking_level_change)"'
-    tail -n +$((before + 1)) "$J"; } >"$view.tmp" && mv "$view.tmp" "$view"
+    tail -n +$((before + 1)) "$J"; [ -n "${check:-}" ] && echo "$check"; } >"$view.tmp" && mv "$view.tmp" "$view"
   echo "$(date -Is) $page ${res:-<no reply>}"
   [ "$res" != SKIP ] && [ -f "$OUT/$page.html" ] && printf '→ page: %s\n' "$res" | append >/dev/null
 }

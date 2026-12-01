@@ -25,14 +25,14 @@ main turn ends
          3. if the transcript has a new compact summary, append it once as "## compact <uuid>" (this starts a new segment)
          4. mask key-like strings → append "## turn-<ts>-<pid>" entry to logs/<session_id>.md (flock on .lock)
          5. for each model line, in parallel, under a flock on the segment's journal:
-              pi -p --model <m> --tools read,write --no-context-files --session sessions/<sid>.<start|compact uuid>-<tag>.jsonl \
-                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 6 (VE SKILL.md + style-guide, kit, motion, themes, extras)
-                 < "<log>log lines since the last run</log>" + "Explain ONLY entry ## <id>. Page source path: …" + "Figures: …" + "Final reply: …"
+              pi -p --model <m> --tools read --no-context-files --session sessions/<sid>.<start|compact uuid>-<tag>.jsonl \
+                 --system-prompt <contract.md> --append-system-prompt <format.md> --no-skills   (no VE docs: the model writes no HTML)
+                 < "<log>log lines since the last run</log>" + "Explain ONLY entry ## <id>."
                  (a NEW user message appended to the same journal; .pos records the last log line sent)
-              → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
-              → the script renders: node kit/render.mjs <src>, whose visual check (headless Chromium) flags overlapping, overflowing, or tiny labels (at 1280px only: VISUAL_EXPLAINER_WIDTHS=1280)
-              → if render fails: its ✗ lines go to run.log ("first render …"), ONE repair round in the same journal (tools read,write,edit), render again
-              → the final page opens once (xdg-open, the wslview wrapper); "→ page: <file> | <title>" goes into the session log
+              → the reply IS the page: Markdown with flow / compare / bars blocks → $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.md, or SKIP
+              → hook/page.mjs lays it out as kit tags (<id>-<tag>.src.html); node kit/render.mjs renders it, and its visual check (headless Chromium, 1280px only) flags overlapping, overflowing, or tiny labels
+              → a ✗ is one "ERROR visual check failed" line in run.log: no repair round, no second model call (HISTORY decision 22)
+              → the page opens once (xdg-open, the wslview wrapper); "→ page: <file> | <title>" goes into the session log
 ```
 
 ## Where things live
@@ -48,13 +48,17 @@ main turn ends
 | Path | What |
 |---|---|
 | `explain.sh` | The hook. All logic lives here. |
-| `contract.md` | The explainer's system prompt. It replaces pi's default coding-assistant prompt, whose "inspect files" role made explainers wander. |
+| `contract.md` | The explainer's rules, the start of its system prompt. It replaces pi's default coding-assistant prompt, whose "inspect files" role made explainers wander. |
+| `format.md` | The page format the reply is written in (Markdown + `flow` / `compare` / `bars` blocks); the rest of the system prompt. |
+| `page.mjs` | Lays the reply out as kit tags: boxes placed in columns and rows, bands, compare columns, bars, tables. `node page.mjs in.md out.src.html` |
+| `kept.mjs` | The page's kept score: the reply's numbers, dates, paths and `code` spans found on the page. `node kept.mjs reply.txt page.src.html` prints `found total`. |
+| `fixtures/*.md` | Pages with every flow shape the renderer once broke; `test.sh` renders them and wants no `✗`. |
 | `test.sh` | Self-check with a stub `pi` (no model calls). Must print `all passed` after every edit to `explain.sh`. |
 | `status.sh [N]` | The last N runs: time, effort, steps, step-1 cache, reply, files read or written. `⏳ running (or died)` marks an unfinished run. |
-| `stats.sh [since] [until]` | Per-model scoreboard from `runs/` and the pages: runs, pages, SKIP, failed, repaired, time to a page, steps, reads. |
+| `stats.sh [since] [until]` | Per-model scoreboard from `runs/` and the pages: runs, pages, SKIP, failed, pages with a `✗`, kept %, time to a page (model + render), steps, reads. |
 | data `logs/<session_id>.md` | Append-only log per Claude session: masked prompt + reply per turn, `## compact` summaries, `→ page:` markers. |
 | data `sessions/<sid>.<segment>-<tag>.jsonl` (+ `.pos`) | The explainer's pi conversation for one session segment; `.pos` = last log line sent. Restarts past 512k tokens. |
-| data `runs/<id>-<tag>.jsonl` | The lines each run added to its journal, for `status.sh` / `stats.sh`. |
+| data `runs/<id>-<tag>.jsonl` | The lines each run added to its journal, then its checks (`✗` count, `UNPARSED` blocks, kept), for `status.sh` / `stats.sh`. |
 | data `run.log`, `usage.log` | One result line per run with render output; one usage JSON line per run. |
 | data `in.XXXXXX` | Hook stdin while a run is in flight; a leftover file means a run is still going or crashed. |
 | data `models` | The lineup (below). |
@@ -62,7 +66,7 @@ main turn ends
 
 ## Models (`models` in the data dir)
 
-One `<tag> <model>:<effort> [runner...]` per line, `#` for comments; retired models stay as comments with their numbers. All lines run in parallel and `stats.sh` compares them by tag. No file = `m3` alone.
+One `<tag> <model>:<effort> [runner...]` per line, `#` for comments; retired models stay as comments with their numbers. All lines run in parallel and `stats.sh` compares them by tag. No file = `m3` alone. pi runs a level the provider hides as the next one up (HISTORY mistake 13); the hook logs `ERROR thinking <asked> ran as <ran>` when the journal shows it.
 
 - A new model or effort gets a new tag, `<model>-<effort letter>` (`ds4.1f-l`, `g3.8f-m`), because each tag keeps its own journal and cache.
 - MiniMax runs on the user's subscription through the runner `creds run ai --`, never through OpenRouter; the other providers use pi's own login and config.
@@ -85,7 +89,7 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - **Append-only journal per session segment** (HISTORY decision 5): each run appends only the new log lines as a new user message, so the previous request is a prefix of the next one and the provider's prefix cache hits. The varying text (entry id, page path) goes last.
 - **pi gotchas:** a journal needs a session header to open; cwd goes into the system prompt, so the hook runs from the data dir; `--no-context-files` keeps any CLAUDE.md/AGENTS.md out; pi has no inter-process lock, so runs are serialized by flock; a changed system prompt is only patched into a live journal (HISTORY mistake 4).
 - **Take the reply from `last_assistant_message`,** never from the transcript, which can still hold the previous turn at Stop time.
-- **Tools `read,write` (plus `edit` in the repair round), never bash:** the log is untrusted input, so the explainer cannot run anything; the script renders.
+- **Tools `read` only, never bash:** the log is untrusted input, so the explainer cannot run anything; its reply is the page, and the script lays it out and renders it.
 - **Masking** is regex only (sk-, gh tokens, xox, AKIA, AIza, 40+ char base64/hex): a shortcut; upgrade to gitleaks if turns carry secrets.
 
 ## Known limits
@@ -94,7 +98,7 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - Different sessions run in parallel: a burst of quick turns starts one pi process per model line per session, and tabs can open out of order.
 - With `read`, a prompt injection in the log could make an explainer read a local file and send it to its provider. Nothing blocks paths.
 - A turn started by a background-task notification is logged with the `<task-notification>` text as its prompt; every `claude -p` run also fires the hook.
-- A problem can survive the one repair round. A source error leaves only `.src.html` and no page; a visual `✗` still writes and opens the page.
+- A visual `✗` is logged, not fixed: the page still opens. A block `page.mjs` cannot read stays as plain text and logs `UNPARSED`. Each page logs a `check` line: `✗` count, `UNPARSED` blocks, kept.
 - `m3` almost never answers SKIP; a "pass this turn" request addressed to the explainer stops a page.
 - `status.sh` cannot tell a still-running run from a dead one; `runs/`, `sessions/` and `logs/` grow without pruning.
 - If pi fails after it saved the user message, the next run resends those log lines (duplicated in the journal, harmless).
