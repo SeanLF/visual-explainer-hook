@@ -40,8 +40,8 @@ function bars(n, ctx) {
     if (r.name.length > 9) ctx.errors.push(`${ctx.where(n)}: "${r.name}" is longer than 9 characters, the label column of a shared scale`);
     if (withUnit(r.raw, unit).length > 6) ctx.errors.push(`${ctx.where(n)}: "${withUnit(r.raw, unit)}" is longer than 6 characters, the value column of a shared scale`);
   }
-  const labelW = shared ? 9 * CH + 12 : Math.max(...rows.map((r) => r.name.length)) * CH + 12;
-  const valueW = shared ? 6 * CH + 8 : Math.max(...rows.map((r) => withUnit(r.raw, unit).length)) * CH + 8;
+  const labelW = shared ? 9 * CH + 12 : Math.max(...rows.map((r) => cells(r.name))) * CH + 12;
+  const valueW = shared ? 6 * CH + 8 : Math.max(...rows.map((r) => cells(withUnit(r.raw, unit)))) * CH + 8;
   // long labels or values widen the drawing, so a bar always has at least 60 units to grow in
   const span = Math.max(240 - labelW - valueW, 60), width = labelW + span + valueW;
   const svg = rows.map((r, i) => {
