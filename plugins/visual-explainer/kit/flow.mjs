@@ -135,7 +135,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     const draw = page && e.attrs["data-s"] && !/^\s*0\b/.test(e.attrs["data-s"]) ? ' pathLength="1"' : "";
     if (page && e.attrs["data-s"]) toks.push(`<circle class="ve-tok" data-s="${esc(e.attrs["data-s"])}" r="5" style="offset-path: path('${d}')"/>`);
     const room = lw - 8, need = e.attrs.label ? cells(e.attrs.label) * CH : 0, squeeze = page && !vertical && room > 0 && need > room && need <= room * 1.25 ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : "";
-    if (page && e.attrs.label && !vertical && need > room) warnings.push(`${where(e)}: label="${e.attrs.label}" is wider than the gap between its boxes; shorten it`);
+    if (page && e.attrs.label && !vertical && need > room) warnings.push(`${where(e)}: label="${e.attrs.label}" is wider than the arrow it sits on; shorten it`);
     // of two vertical arrows side by side, the left one's label goes on its left, so the labels never cross the other arrow
     const left = lift ? side < 0 : vertical && off < 0, lx = vertical ? (left ? mx - 8 : mx + 8) : mx;
     if (vertical && e.attrs.label) { const span = cells(e.attrs.label) * CH + 4; if (left) lo = Math.min(lo, lx - span); else hi = Math.max(hi, lx + span); }
