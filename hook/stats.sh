@@ -6,7 +6,7 @@ D=${XDG_STATE_HOME:-$HOME/.local/state}/visual-explainer-hook OUT=${VISUAL_EXPLA
 for j in "$D"/runs/turn-*.jsonl; do
   id=$(basename "$j" .jsonl); t=${id#turn-}; [[ "${t:0:15}" < "$since" ]] && continue
   [[ -n "$until" && ! "${t:0:15}" < "$until" ]] && continue
-  tag=${id##*-}; [[ $tag =~ ^[0-9]+$ ]] && tag=terra   # the first runs had no tag and were all terra
+  tag=${id#turn-*-*-*-}; [[ $tag == turn-* ]] && tag=terra   # the tag is all after turn-<date>-<time>-<pid>- (it may hold "-"); the first runs had none and were all terra
   if [ -f "$OUT/$id.html" ]; then f=page; elif [ -f "$OUT/$id.src.html" ]; then f=fail; else f=none; fi
   jq -sc --arg tag "$tag" --arg f "$f" 'def t: sub("\\.[0-9]+Z$"; "Z") | fromdate;
     [.[] | select(.type=="message") | .message] as $msgs | [$msgs[] | select(.role=="assistant")] as $m

@@ -64,7 +64,7 @@ main turn ends
 
 One `<tag> <model>:<effort> [runner...]` per line, `#` for comments; retired models stay as comments with their numbers. All lines run in parallel and `stats.sh` compares them by tag. No file = `m3` alone.
 
-- A new model or effort gets a new tag (no `-` in it: `stats.sh` reads the tag after the last `-`), because each tag keeps its own journal and cache.
+- A new model or effort gets a new tag, `<model>-<effort letter>` (`ds4.1f-l`, `g3.8f-m`), because each tag keeps its own journal and cache.
 - MiniMax runs on the user's subscription through the runner `creds run ai --`, never through OpenRouter; the other providers use pi's own login and config.
 - One run at a time per journal: a slow model's next turn waits for its previous run, so its pages lag behind.
 - Speed comes from thinking volume, not model size: thinking off made `m3` usable (first A/B test, 2026-11-14; HISTORY decision 1).
