@@ -118,8 +118,10 @@ explain() {
     # A skipped check (no playwright, no browser) is no pass (HISTORY mistake 6); the explainer cannot fix it, so log it.
     grep -q 'Visual check skipped' <<<"$out" && echo "ERROR visual check skipped: $page"
     grep -q 'no kit marker' <<<"$out" && { ok=1; out+=$'\n✗ no kit marker: <head> needs exactly <link rel="stylesheet" href="kit.css" data-ve-kit>'; }
+    # An arrow under a box reads as passing through it, and the visual check passes it: repair it too (kit ⚠ "runs under box").
+    grep -q 'runs under box' <<<"$out" && ok=1
     [ "$ok" = 0 ] || {
-      echo "first render (sent back for repair):"; grep '✗' <<<"$out"   # problem lines only, to measure the repair
+      echo "first render (sent back for repair):"; grep -E '✗|runs under box' <<<"$out"   # problem lines only, to measure the repair
       # One repair round: with no bash the explainer never sees render errors, so pass them back in the same journal,
       # minus the "Look at: <sheet>" line: the docs say to view the sheet, and reading the PNG costs a step and tokens.
       # edit lets a small fix skip rewriting the whole page (HISTORY decision 19).
