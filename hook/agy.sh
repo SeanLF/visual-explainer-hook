@@ -27,12 +27,17 @@ printf '{"explainer-gate":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"comman
 msg=$(cat)
 conv=$(jq -r 'select(.type=="agy") | .conversation_id' "$J" 2>/dev/null | tail -1)
 export AGY_TOOLS=$tools
-if [ -n "$conv" ]; then out=$(HOME=$A agy --model "$model" --output-format json --conversation "$conv" -p "$msg" 2>&1)
-else out=$(HOME=$A agy --model "$model" --output-format json -p "<rules>"$'\n'"$sys</rules>"$'\n\n'"$msg" 2>&1); fi
+# The prompt goes in on stdin as one stream-json message: as an argument, a long first run (rules + a whole
+# session segment) broke Linux's 128 KiB limit on one argument ("Argument list too long"). The result event holds
+# the fields the json output had.
+say() { jq -Rsc '{event: "user", message: {content: .}}'; }   # stdin, never an argument
+if [ -n "$conv" ]; then raw=$(printf '%s' "$msg" | say | HOME=$A agy --model "$model" --input-format stream-json --output-format stream-json --conversation "$conv" -p '' 2>&1)
+else raw=$(printf '<rules>\n%s</rules>\n\n%s' "$sys" "$msg" | say | HOME=$A agy --model "$model" --input-format stream-json --output-format stream-json -p '' 2>&1); fi
+out=$(jq -Rc 'fromjson? | select(.event == "result") | .result' <<<"$raw" | tail -1); [ -n "$out" ] || out=$raw
 jq -e '.status == "SUCCESS"' <<<"$out" >/dev/null 2>&1 || { tail -3 <<<"$out"; exit 1; }   # explain.sh logs the last line
 now() { date -u +%FT%T.000Z; }
 { [ -n "$conv" ] || jq -nc --arg c "$(jq -r .conversation_id <<<"$out")" '{type: "agy", conversation_id: $c}'
-  jq -nc --arg t "$msg" --arg ts "$(now)" '{type: "message", timestamp: $ts, message: {role: "user", content: [{type: "text", text: $t}]}}'
+  printf '%s' "$msg" | jq -Rsc --arg ts "$(now)" '{type: "message", timestamp: $ts, message: {role: "user", content: [{type: "text", text: .}]}}'
   jq -c --arg ts "$(now)" '{type: "message", timestamp: $ts, message: {role: "assistant", stopReason: "stop",
     usage: {input: (.usage.input_tokens - .usage.cache_read_tokens), cacheRead: .usage.cache_read_tokens, output: .usage.output_tokens},
     content: [{type: "text", text: .response}]}}' <<<"$out"; } >>"$J"
