@@ -103,7 +103,7 @@ explain() {
   # The varying part (entry id, page path) goes LAST, after the log lines.
   # "Figures:" restates the docs' auto-layout-first rule near the end of each page request (HISTORY decisions 14, 18).
   # The format below is single-quoted: an apostrophe in its text breaks the live hook.
-  if res=$(printf '<log>\n%s\n</log>\n\nExplain ONLY entry "## %s". Page source path: %s\nFigures: draw every figure with auto-layout: <ve-flow> for boxes and arrows, <ve-bars> / <ve-waffle> / <ve-stack> for numbers, .kpis for key numbers, .ve-table for rows, CSS grid for cards and timelines. Hand-drawn <svg> only when truly needed, that is, when auto-layout cannot show the figure at all; then read references/diagrams.md first.\nFinal reply: "%s.html | <title>", or SKIP.\n' \
+  if res=$(printf '<log>\n%s\n</log>\n\nExplain ONLY entry "## %s". Page source path: %s\nFigures: draw every figure with auto-layout: <ve-flow> for boxes and arrows, <ve-bars> / <ve-waffle> / <ve-stack> for numbers, .kpis only for a number that is itself the finding, .ve-table for rows, CSS grid for cards and timelines. Hand-drawn <svg> only when truly needed, that is, when auto-layout cannot show the figure at all; then read references/diagrams.md first.\nFinal reply: "%s.html | <title>", or SKIP.\n' \
       "$new" "$id" "$OUT/$page.src.html" "$page" \
     | "$@" pi -p --model "$model" --tools read,write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
     [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"; fi   # on failure pos stays, so the next run resends these lines
