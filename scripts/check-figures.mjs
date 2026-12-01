@@ -38,6 +38,8 @@ assert.match(shut.warnings.join(), /the arrow from a to b runs under box c; move
 const hop = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node>', '<ve-edge from="a" to="c"/>');
 assert.deepEqual(hop.warnings, []);
 assert.match(hop.html, /d="M86 16V-12H614V16"/); // a straight arrow past B hops over its row
+// a <ve-stack> label is kept inside the drawing by its real width, a wide (CJK) character taking two
+assert.match(renderPage(page('<figure><ve-stack label="l"><ve-bar value="97">A</ve-bar><ve-bar value="3">잘림 확인 건수</ve-bar></ve-stack></figure>')).html, /<text x="736" y="62">잘림 확인 건수 3<\/text>/);
 // box text up to 1.25x its room is squeezed to fit (the warning stays); longer text draws as written, so the visual check reports it
 assert.match(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmno</ve-node></ve-flow></figure>')).html, /textLength="124"/);
 assert.doesNotMatch(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmnopqrstu</ve-node></ve-flow></figure>')).html, /textLength/);

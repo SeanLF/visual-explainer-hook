@@ -3,6 +3,7 @@
 //   <ve-waffle value="94" note="6 misses" label="…"></ve-waffle>                           100 cells, the first N on
 //   <ve-stack unit="k" label="…"><ve-bar value="3.5">SKILL.md</ve-bar>…</ve-stack>        one bar split in proportion
 import { esc, kids, textOf } from "./html.mjs";
+import { cells } from "./flow.mjs";
 
 const CH = 8; // a mono character at 13–14 units, rounded up, for sizing label columns
 
@@ -80,7 +81,7 @@ function stack(n, ctx) {
   // each label sits under its segment; a label that would overlap the one before it drops to the next free row
   const ends = [];
   for (const s of segs) {
-    const text = `${s.name} ${withUnit(s.raw, unit)}`, tw = text.length * CH;
+    const text = `${s.name} ${withUnit(s.raw, unit)}`, tw = cells(text) * CH; // a wide (CJK) character takes two
     const cx = Math.min(Math.max(s.x + s.w / 2, tw / 2), WIDTH - tw / 2);
     let row = 0;
     while (ends[row] !== undefined && ends[row] + 12 > cx - tw / 2) row++;
