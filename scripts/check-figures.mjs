@@ -11,7 +11,7 @@ assert.deepEqual([...numbered.html.matchAll(/<span class="fig-n">([^<]*)<\/span>
 assert.match(numbered.html, /See <a href="#b">Fig\. 2<\/a> and <a href="#a">Fig\. 1<\/a>/);
 assert.equal(renderPage(numbered.html).html, numbered.html);
 
-// a <ve-flow> box title fits about 14 characters and a sub line about 16 (a CJK character takes two); longer text warns, and the drawing stays as written
+// a <ve-flow> box title fits about 14 characters and a sub line about 16 (a CJK character takes two); longer text warns, and the drawing stays as written up to the squeeze below
 const box = (t, sub = "") => renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1"${sub && ` sub="${sub}"`}>${t}</ve-node></ve-flow></figure>`)).warnings;
 assert.deepEqual(box("abcdefghijklmn", "deleteProject()1"), []);
 assert.deepEqual(box("세션 토큰 갱신"), []);
@@ -38,6 +38,9 @@ assert.match(shut.warnings.join(), /the arrow from a to b runs under box c; move
 const hop = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node>', '<ve-edge from="a" to="c"/>');
 assert.deepEqual(hop.warnings, []);
 assert.match(hop.html, /d="M86 16V-12H614V16"/); // a straight arrow past B hops over its row
+// box text up to 1.25x its room is squeezed to fit (the warning stays); longer text draws as written, so the visual check reports it
+assert.match(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmno</ve-node></ve-flow></figure>')).html, /textLength="124"/);
+assert.doesNotMatch(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmnopqrstu</ve-node></ve-flow></figure>')).html, /textLength/);
 
 // a <ve-flow> wider than a page column (5 boxes in a row, or 4 with a long label beside a vertical arrow) warns, and its layout stays as written
 const flow = (n) => renderPage(page(`<figure><ve-flow label="l">${[...Array(n)].map((_, i) => `<ve-node id="n${i}" at="${i + 1} 1">N</ve-node>`).join("")}</ve-flow></figure>`));

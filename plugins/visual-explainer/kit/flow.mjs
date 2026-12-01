@@ -134,12 +134,12 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     // an arrow that appears at a step draws in; one drawn from the start (step 0) just lights
     const draw = page && e.attrs["data-s"] && !/^\s*0\b/.test(e.attrs["data-s"]) ? ' pathLength="1"' : "";
     if (page && e.attrs["data-s"]) toks.push(`<circle class="ve-tok" data-s="${esc(e.attrs["data-s"])}" r="5" style="offset-path: path('${d}')"/>`);
-    const room = lw - 8, need = e.attrs.label ? cells(e.attrs.label) * CH : 0;
+    const room = lw - 8, need = e.attrs.label ? cells(e.attrs.label) * CH : 0, squeeze = page && !vertical && room > 0 && need > room && need <= room * 1.25 ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : "";
     if (page && e.attrs.label && !vertical && need > room) warnings.push(`${where(e)}: label="${e.attrs.label}" is wider than the gap between its boxes; shorten it`);
     // of two vertical arrows side by side, the left one's label goes on its left, so the labels never cross the other arrow
     const left = lift ? side < 0 : vertical && off < 0, lx = vertical ? (left ? mx - 8 : mx + 8) : mx;
     if (vertical && e.attrs.label) { const span = cells(e.attrs.label) * CH + 4; if (left) lo = Math.min(lo, lx - span); else hi = Math.max(hi, lx + span); }
-    const label = e.attrs.label ? `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r} x="${lx}" y="${vertical ? my + 5 : off > 0 ? my + 17 : my - 9}">${esc(e.attrs.label)}</text>` : "";
+    const label = e.attrs.label ? `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r}${squeeze} x="${lx}" y="${vertical ? my + 5 : off > 0 ? my + 17 : my - 9}">${esc(e.attrs.label)}</text>` : "";
     return `<g${ifAttrs(e)}><path class="${flags(e, "ve-e")}"${r}${draw} d="${d}"/>${label}${"gone" in e.attrs ? `<text class="ve-x" x="${mx}" y="${my}">✕</text>` : ""}</g>`;
   });
   const nodeSvg = [], callouts = [];
@@ -152,8 +152,8 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     const ty = (subs.length ? 25 : 32) + (db ? 6 : 0);
     const shape = db ? `<path class="sh" d="M0 8V56A${W / 2} 8 0 0 0 ${W} 56V8"/><ellipse class="sh lid" cx="${W / 2}" cy="8" rx="${W / 2}" ry="8"/>` : `<rect class="sh" width="${W}" height="${H}" rx="6"/>`;
     // <small data-if="…"> lets one box show a different line under each answer
-    const subSvg = subs.map((s) => `<text${ifAttrs(s, hasClass(s, "is-if-off") ? "sub is-if-off" : "sub")} x="${W / 2}" y="${ty + 21}">${esc(textOf(s).trim())}</text>`).join("");
-    nodeSvg.push(`<g${ifAttrs(k, flags(k, "ve-n"))}${ref(k)} transform="translate(${x} ${y})">${shape}<text x="${W / 2}" y="${ty}">${esc(title)}</text>${subSvg}</g>`);
+    const subSvg = subs.map((s) => `<text${ifAttrs(s, hasClass(s, "is-if-off") ? "sub is-if-off" : "sub")} x="${W / 2}" y="${ty + 21}"${page && cells(textOf(s).trim()) > 15 && cells(textOf(s).trim()) <= 20 ? ` textLength="${W - 16}" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(textOf(s).trim())}</text>`).join("");
+    nodeSvg.push(`<g${ifAttrs(k, flags(k, "ve-n"))}${ref(k)} transform="translate(${x} ${y})">${shape}<text x="${W / 2}" y="${ty}"${page && cells(title) > 13 && cells(title) <= 17 ? ` textLength="${W - 16}" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(title)}</text>${subSvg}</g>`);
     callouts.push(callout(k, x, y));
   }
   const x0 = Math.floor(lo), w = Math.ceil(hi) - x0;
