@@ -25,6 +25,20 @@ assert.deepEqual(renderPage(page(`<details><summary>More</summary>\n${fig("a")}`
 assert.deepEqual(renderPage(page(`${fig("a")}\n</figure><p>ok</p>`)).errors, ["line 3 </figure>: closes nothing; remove it"]);
 assert.deepEqual(renderPage(page(fig("a")).replace("</main>", "</main>\n<script>let x = 1;")).errors, ["line 4 <script>: never closed; add </script>"]);
 
+// a <ve-flow> arrow avoids boxes: a turn takes the other corner or crosses in an empty gap, a straight arrow hops over its row; with every way blocked it warns
+const route = (nodes, edges) => renderPage(page(`<figure><ve-flow label="l">${nodes}${edges}</ve-flow></figure>`));
+const tree = route('<ve-node id="p" at="1 2">P</ve-node><ve-node id="a" at="2 1">A</ve-node><ve-node id="b" at="2 2">B</ve-node>', '<ve-edge from="p" to="a"/><ve-edge from="p" to="b"/>');
+assert.deepEqual(tree.warnings, []);
+assert.match(tree.html, /d="M86 136V48H280"/); // up out of P, then right into A, clear of B
+const block = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 2">B</ve-node><ve-node id="c" at="2 1">C</ve-node><ve-node id="d" at="1 2">D</ve-node>', '<ve-edge from="a" to="b"/>');
+assert.deepEqual(block.warnings, []);
+assert.match(block.html, /d="M156 48H218V168H280"/); // both turns blocked: across in the empty gap beside B's column
+const shut = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="3 2">B</ve-node><ve-node id="c" at="3 1">C</ve-node><ve-node id="d" at="1 2">D</ve-node><ve-node id="e" at="1.5 1.5">E</ve-node><ve-node id="f" at="2.5 1.5">F</ve-node>', '<ve-edge from="a" to="b"/>');
+assert.match(shut.warnings.join(), /the arrow from a to b runs under box c; move that box out of its way/);
+const hop = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node>', '<ve-edge from="a" to="c"/>');
+assert.deepEqual(hop.warnings, []);
+assert.match(hop.html, /d="M86 16V-12H614V16"/); // a straight arrow past B hops over its row
+
 // a <ve-flow> wider than a page column (5 boxes in a row, or 4 with a long label beside a vertical arrow) warns, and its layout stays as written
 const flow = (n) => renderPage(page(`<figure><ve-flow label="l">${[...Array(n)].map((_, i) => `<ve-node id="n${i}" at="${i + 1} 1">N</ve-node>`).join("")}</ve-flow></figure>`));
 assert.deepEqual(flow(4).warnings, []);

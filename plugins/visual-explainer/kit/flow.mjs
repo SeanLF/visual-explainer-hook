@@ -67,6 +67,10 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     edges.splice(0, edges.length, ...m.edges);
     n.machine = m;
   }
+  // the box (other than its ends) that a path of [x1, y1, x2, y2] segments runs under, if any
+  const under = (segs, a, b) => [...boxes.values()].find((o) => o !== a && o !== b && segs.some(([sx, sy, ex, ey]) => Math.max(sx, ex) > o.x + 1 && Math.min(sx, ex) < o.x + W - 1 && Math.max(sy, ey) > o.y + 1 && Math.min(sy, ey) < o.y + H - 1));
+  // boxes with more than one labeled arrow out: their turning arrows put the label on their own last leg
+  const fanned = new Set(edges.filter((e) => e.attrs.label).map((e) => e.attrs.from).filter((f, i, all) => all.indexOf(f) !== i));
   const pairs = new Set(edges.map((e) => `${e.attrs.from}>${e.attrs.to}`));
   const toks = [];
   const lifts = new Map(); // region id → the sides its lifted arrows already leave from
@@ -76,7 +80,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     return [id, { k: g.k, ids: g.ids, x, y, w: Math.max(...bs.map((b) => b.x)) + W + RX - x, h: Math.max(...bs.map((b) => b.y)) + H + RX - y }];
   }));
   // a label beside a vertical arrow can reach past the outer boxes; the drawing widens to hold it
-  let lo = 0, hi = width;
+  let lo = 0, hi = width, top = 0;
   const edgeSvg = edges.filter((e) => (boxes.has(e.attrs.from) || rects.has(e.attrs.from)) && boxes.has(e.attrs.to) && e.attrs.from !== e.attrs.to).map((e) => {
     const a = boxes.get(e.attrs.from) ?? rects.get(e.attrs.from), b = boxes.get(e.attrs.to), lift = !boxes.has(e.attrs.from);
     let side = 0;
@@ -94,23 +98,47 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     const off = pairs.has(`${e.attrs.to}>${e.attrs.from}`) ? (e.attrs.from < e.attrs.to ? -12 : 12) : 0;
     const [ax, ay, bx, by] = [a.x + W / 2, a.y + H / 2, b.x + W / 2, b.y + H / 2];
     const x1 = bx > ax ? a.x + W : a.x, y2 = by > ay ? b.y : b.y + H;
-    let d, mx, my, vertical = false;
+    let d, mx, my, segs, lw = 0, vertical = false;
     if (lift) {
       // a step every other node of a region takes to one of them: out of the region's side and back in to that node
       const out = Math.abs(a.y + a.h / 2 - by) < 20 ? a.y + a.h - 8 : a.y + a.h / 2, edge = side < 0 ? a.x : a.x + a.w;
       d = `M${edge} ${out}H${edge + side * 32}V${by}H${side < 0 ? b.x : b.x + W}`; mx = edge + side * 32; my = (out + by) / 2; vertical = true;
     }
-    else if (ay === by) { const x2 = bx > ax ? b.x : b.x + W; d = `M${x1} ${ay + off}H${x2}`; mx = (x1 + x2) / 2; my = ay + off; }
-    else if (ax === bx) { const y1 = by > ay ? a.y + H : a.y; d = `M${ax + off} ${y1}V${y2}`; mx = ax + off; my = (y1 + y2) / 2; vertical = true; }
-    else { d = `M${x1} ${ay + off}H${bx + off}V${y2}`; mx = (x1 + bx) / 2; my = ay + off; } // out of the side, then into the top or bottom
+    else if (ay === by) { const x2 = bx > ax ? b.x : b.x + W; segs = [[x1, ay, x2, ay]]; lw = Math.abs(x2 - x1); d = `M${x1} ${ay + off}H${x2}`; mx = (x1 + x2) / 2; my = ay + off;
+      // a straight arrow that would run under a box hops over its row, through the gap above it
+      const yj = a.y - GY / 2 + off;
+      if (page && under(segs, a, b)) { segs = [[ax, yj, bx, yj]]; lw = Math.abs(bx - ax); d = `M${ax + off} ${a.y}V${yj}H${bx + off}V${b.y}`; mx = (ax + bx) / 2; my = yj; top = Math.min(top, yj - 30); }
+    }
+    else if (ax === bx) { const y1 = by > ay ? a.y + H : a.y; segs = [[ax, y1, ax, y2]]; d = `M${ax + off} ${y1}V${y2}`; mx = ax + off; my = (y1 + y2) / 2; vertical = true;
+      // and a straight vertical one hops beside its column, through the gap on the right
+      const xj = a.x + W + GX / 2 + off;
+      if (page && under(segs, a, b)) { segs = [[xj, ay, xj, by]]; d = `M${a.x + W} ${ay + off}H${xj}V${by + off}H${b.x + W}`; mx = xj; my = (ay + by) / 2; hi = Math.max(hi, xj + 8); }
+    }
+    else {
+      // today's turn (along the start's row, then into the end's column) unless it runs under a box and the other turn does not
+      const y1 = by > ay ? a.y + H : a.y, x2 = bx > ax ? b.x : b.x + W, blocked = under([[x1, ay, bx, ay], [bx, ay, bx, y2]], a, b);
+      // when both turns run under a box, the arrow steps across in the empty gap beside the end's column
+      const zr = (g) => [[x1, ay, g, ay], [g, ay, g, by], [g, by, x2, by]], gaps = bx > ax ? [b.x - GX / 2, a.x + W + GX / 2] : [b.x + W + GX / 2, a.x - GX / 2];
+      const xg = gaps.find((g) => !under(zr(g), a, b)) ?? gaps[0], zs = zr(xg);
+      if (blocked && !under([[ax, y1, ax, by], [ax, by, x2, by]], a, b)) { segs = [[ax, y1, ax, by], [ax, by, x2, by]]; lw = Math.abs(x2 - ax); d = `M${ax + off} ${y1}V${by + off}H${x2}`; mx = (ax + x2) / 2; my = by + off; }
+      else if (blocked && !under(zs, a, b)) { segs = zs; d = `M${x1} ${ay + off}H${xg + off}V${by + off}H${x2}`; mx = xg + off; my = (ay + by) / 2; vertical = true; }
+      else {
+        segs = [[x1, ay, bx, ay], [bx, ay, bx, y2]]; d = `M${x1} ${ay + off}H${bx + off}V${y2}`;
+        if (fanned.has(e.attrs.from)) { mx = bx + off; my = (ay + y2) / 2; vertical = true; } else { lw = Math.abs(bx - x1); mx = (x1 + bx) / 2; my = ay + off; }
+      }
+    }
+    // an arrow under a box reads as passing through it, and no label shows it: say so
+    const z = segs && under(segs, a, b);
+    if (z) warnings.push(`${where(e)}: the arrow from ${e.attrs.from} to ${e.attrs.to} runs under box ${z.k.attrs.id}; move that box out of its way`);
     const r = ref(e);
     // an arrow that appears at a step draws in; one drawn from the start (step 0) just lights
     const draw = page && e.attrs["data-s"] && !/^\s*0\b/.test(e.attrs["data-s"]) ? ' pathLength="1"' : "";
     if (page && e.attrs["data-s"]) toks.push(`<circle class="ve-tok" data-s="${esc(e.attrs["data-s"])}" r="5" style="offset-path: path('${d}')"/>`);
-    if (page && e.attrs.label && !vertical && e.attrs.label.length * CH > Math.abs(bx - ax) - W - 8) warnings.push(`${where(e)}: label="${e.attrs.label}" is wider than the gap between its boxes; shorten it`);
+    const room = lw - 8, need = e.attrs.label ? cells(e.attrs.label) * CH : 0;
+    if (page && e.attrs.label && !vertical && need > room) warnings.push(`${where(e)}: label="${e.attrs.label}" is wider than the gap between its boxes; shorten it`);
     // of two vertical arrows side by side, the left one's label goes on its left, so the labels never cross the other arrow
     const left = lift ? side < 0 : vertical && off < 0, lx = vertical ? (left ? mx - 8 : mx + 8) : mx;
-    if (vertical && e.attrs.label) { const span = e.attrs.label.length * CH + 4; if (left) lo = Math.min(lo, lx - span); else hi = Math.max(hi, lx + span); }
+    if (vertical && e.attrs.label) { const span = cells(e.attrs.label) * CH + 4; if (left) lo = Math.min(lo, lx - span); else hi = Math.max(hi, lx + span); }
     const label = e.attrs.label ? `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r} x="${lx}" y="${vertical ? my + 5 : off > 0 ? my + 17 : my - 9}">${esc(e.attrs.label)}</text>` : "";
     return `<g${ifAttrs(e)}><path class="${flags(e, "ve-e")}"${r}${draw} d="${d}"/>${label}${"gone" in e.attrs ? `<text class="ve-x" x="${mx}" y="${my}">✕</text>` : ""}</g>`;
   });
@@ -129,7 +157,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     callouts.push(callout(k, x, y));
   }
   const x0 = Math.floor(lo), w = Math.ceil(hi) - x0;
-  const y0 = Math.min(0, ...[...rects.values()].map((r) => r.y - 4));
+  const y0 = Math.min(0, top, ...[...rects.values()].map((r) => r.y - 4));
   const regionSvg = [...rects].map(([id, r]) => `<rect class="ve-bnd" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="8"/><text class="ve-bnd-t" x="${r.x + 12}" y="${r.y + 20}">${esc(r.k.attrs.label || id)}</text>`);
   // tokens sit between the arrows and the boxes, so a token enters a box and leaves from the far side
   // on a page, 14-unit labels stay at 12 px or more on narrow screens, and a small drawing does not grow past 1.3×
