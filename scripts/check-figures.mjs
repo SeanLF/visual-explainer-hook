@@ -54,6 +54,10 @@ assert.match(wide.warnings.join(), /from a to b runs under box d/);
 const row4 = (edges) => route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node><ve-node id="d" at="4 1">D</ve-node>', edges);
 assert.match(row4('<ve-edge from="a" to="c"/><ve-edge from="b" to="d"/>').html, /viewBox="0 -42 964 166"[\s\S]*d="M86 16V-12H614V16"[\s\S]*d="M350 80V108H878V80"/);
 assert.deepEqual([...route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node>', '<ve-edge from="a" to="b"/>'.repeat(4)).html.matchAll(/d="M156 ([\d.]+)H280"/g)].map((m) => +m[1]), [24, 40, 56, 72]);
+// a label below a hop past the last row stays inside the drawing
+const twoLow = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node>', '<ve-edge from="a" to="c" label="first"/><ve-edge from="a" to="c" label="second"/>').html;
+const [, lowY, , lowH] = twoLow.match(/ve-flow"[^>]*viewBox="([^"]+)"/)[1].split(" ").map(Number);
+assert.ok(+twoLow.match(/<text class="ve-el"[^>]* y="([\d.]+)">second</)[1] + 6 <= lowY + lowH);
 // a <ve-stack> label is kept inside the drawing by its real width, a wide (CJK) character taking two
 assert.match(renderPage(page('<figure><ve-stack label="l"><ve-bar value="97">A</ve-bar><ve-bar value="3">잘림 확인 건수</ve-bar></ve-stack></figure>')).html, /<text x="736" y="62">잘림 확인 건수 3<\/text>/);
 // on a page box text is never squeezed: the box grows to it, or it wraps (above)
@@ -131,5 +135,8 @@ const [, vy, , vh] = below.match(/ve-flow"[^>]*viewBox="([^"]+)"/)[1].split(" ")
 assert.ok(Math.max(...[...below.matchAll(/<tspan x="[\d.]+" y="([\d.]+)"/g)].map((m) => +m[1])) + 6 <= vy + vh);
 const machines = new URL("fixtures/machines/", import.meta.url).pathname;
 assert.deepEqual(renderPage(readFileSync(machines + "player.src.html", "utf8"), { root: machines + "repo" }).warnings, []);
+// a long label on the last leg of a fanning turn stays above the box it points to
+const diag = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 2">B</ve-node><ve-node id="c" at="3 2">C</ve-node><ve-edge from="a" to="b" label="word word word word word word word word word word word word word word word word word word word word word word word word"/><ve-edge from="a" to="c" label="go"/></ve-flow></figure>`)).html;
+assert.ok(Math.max(...[...diag.matchAll(/<tspan x="[\d.]+" y="([\d.]+)"/g)].map((m) => +m[1])) + 6 <= +diag.match(/translate\([\d.]+ ([\d.]+)\)"><rect[^>]*\/><text[^>]*>B</)[1]);
 
 console.log("Figure check passed");
