@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { renderPage } from "../plugins/visual-explainer/kit/render.mjs";
+import { cells } from "../plugins/visual-explainer/kit/flow.mjs";
 
 // references/kit.md: the render numbers each .fig-n in page order, fills links to a figure, and stops on tags that never close.
 const page = (body) => `<!doctype html><html lang="en"><head><title>t</title><link rel="stylesheet" href="kit.css" data-ve-kit></head><body><main>\n${body}\n</main></body></html>`;
@@ -23,7 +24,10 @@ assert.match(box("API", "turn-20261201-213732-3317774, model-written kit HTML, m
 
 assert.deepEqual(renderPage(page(`${fig("a")}<a href="#c"></a>`)).errors, ['line 2 <a>: href="#c" names no numbered <figure>']);
 assert.deepEqual(renderPage(page(`<details><summary>More</summary>\n${fig("a")}`)).errors, ["line 2 <details>: never closed; add </details>"]);
-assert.deepEqual(renderPage(page(`${fig("a")}\n</figure><p>ok</p>`)).errors, ["line 3 </figure>: closes nothing; remove it"]);
+// a closing tag that closes nothing is dropped (a browser drops it too) with a warning, and the page is still written
+const stray = renderPage(page(`${fig("a")}\n</figure><p>ok</p>`));
+assert.deepEqual([stray.errors, stray.warnings], [[], ["line 3 </figure>: closes nothing, so it was dropped; remove it"]]);
+assert.match(stray.html, /<\/figure>\n<p>ok<\/p>/);
 assert.deepEqual(renderPage(page(fig("a")).replace("</main>", "</main>\n<script>let x = 1;")).errors, ["line 4 <script>: never closed; add </script>"]);
 
 // a <ve-flow> arrow avoids boxes: a turn takes the other corner or crosses in an empty gap, a straight arrow hops over its row; with every way blocked it warns
@@ -51,5 +55,56 @@ assert.deepEqual(flow(4).warnings, []);
 assert.match(flow(5).warnings.join(), /needs 1053 px to keep labels at 12 px, wider than a page column/);
 assert.match(flow(5).html, /ve-flow"[^>]*viewBox="\S+ \S+ 1228 96"/);
 assert.deepEqual(renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="4 1">A</ve-node><ve-node id="b" at="4 2">B</ve-node><ve-edge from="a" to="b" label="retries with exponential backoff later"/></ve-flow></figure>`)).warnings, []);
+
+// charts with the same max share one scale: their columns fit the widest label and value of the group (9 and 6 cells at least), so the bars line up
+const bars = (rows, max = "100", unit = "") => `<ve-bars label="l" max="${max}"${unit && ` unit="${unit}"`}>${rows.map(([t, v]) => `<ve-bar value="${v}">${t}</ve-bar>`).join("")}</ve-bars>`;
+const barX = (r) => [...r.html.matchAll(/<svg class="ve-bars"[\s\S]*?<rect[^>]* x="([\d.]+)"/g)].map((m) => +m[1]);
+const lone = renderPage(page(bars([["hit", 3], ["miss", 9]])));
+assert.deepEqual([lone.errors, barX(lone)], [[], [84]]);
+const pair = renderPage(page(bars([["Gemini high", 52.5]], "100", "pt") + bars([["DS", 3]]) + bars([["overlap 하한", 8]], "20")));
+assert.deepEqual([pair.errors, pair.warnings, barX(pair)], [[], [], [100, 100, 108]]);
+assert.match(renderPage(page(bars([["a label that reads like a whole sentence", 1]]))).warnings.join(), /longer than 24 characters/);
+// a max below a value on its scale warns once and the shared scale runs to that value; a negative value draws left of a zero line
+const over = renderPage(page(bars([["a", 12]], "10") + bars([["b", 5]], "10")));
+assert.deepEqual([over.errors, over.warnings.length, [...over.html.matchAll(/<rect x="84" y="5" width="([\d.]+)"/g)].map((m) => +m[1])], [[], 1, [100, 41.67]]);
+const signed = renderPage(page(`<ve-bars label="l"><ve-bar value="3">up</ve-bar><ve-bar value="-1.5">down</ve-bar></ve-bars>`));
+assert.deepEqual(signed.errors, []);
+assert.match(signed.html, /<path class="ann" d="M122.67 0V52"\/><text y="12">up<\/text><rect x="122.67" y="5" width="77.33"[^>]*\/><text x="208" y="12">3<\/text><text y="40">down<\/text><rect class="neg" x="84" y="33" width="38.67"[^>]*\/><text x="76" y="40" text-anchor="end">-1.5<\/text>/);
+
+// arrow labels and ✕ marks come after every arrow, so their halo sits on a line that crosses them
+const layered = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="2 2">C</ve-node><ve-edge from="a" to="b" label="first"/><ve-edge from="a" to="c" label="second" gone/></ve-flow></figure>`)).html;
+assert.ok(layered.lastIndexOf('<path class="ve-e') < layered.indexOf('class="ve-el') && layered.indexOf('class="ve-el') < layered.indexOf('class="ve-x'));
+
+// an arrow two columns over whose turns and column-gap steps all run under boxes crosses in the empty gap between rows; two such arrows never share one gap
+const rowGap = (extra = "") => renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="m" at="2 1">M</ve-node><ve-node id="n" at="2 2">N</ve-node><ve-node id="b" at="3 2">B</ve-node><ve-edge from="a" to="b" label="go"/>${extra}</ve-flow></figure>`));
+const rg = rowGap();
+assert.deepEqual(rg.warnings, []);
+assert.match(rg.html, /<path class="ve-e" d="M[\d.]+ [\d.]+V[\d.]+H[\d.]+V[\d.]+"\/>/);
+assert.match(rowGap(`<ve-node id="c" at="1 2">C</ve-node><ve-node id="d" at="3 1">D</ve-node><ve-edge from="c" to="d"/>`).warnings.join(), /from c to d runs under box/);
+
+// a page with 4+ sections (each with an h2) and no <nav> gets the section nav before <main>; ids it lacks are added, existing ones kept
+const secs = (n, extra = "") => page(`${extra}` + Array.from({ length: n }, (_, i) => `<section${i === 1 ? ' id="keep"' : ""}><h2>Step ${i + 1}</h2><p>x</p></section>`).join(""));
+const nav4 = renderPage(secs(4)).html;
+assert.match(nav4, /<nav class="ve-toc" aria-label="Sections"><div><a href="#s1">Step 1<\/a><a href="#keep">Step 2<\/a><a href="#s3">Step 3<\/a><a href="#s4">Step 4<\/a><\/div><span class="pos"><\/span><\/nav>\n<main>/);
+assert.match(nav4, /<section id="s1">/);
+const brow = (n, lab) => page(Array.from({ length: n }, (_, i) => `<section><div class="sec-head"><p class="ve-label">${lab(i)}</p><h2>A long claim number ${i + 1} about this section</h2></div></section>`).join(""));
+assert.match(renderPage(brow(4, (i) => ["Cause", "Fix", "Cost", "Open"][i])).html, /<div><a href="#s1">Cause<\/a><a href="#s2">Fix<\/a><a href="#s3">Cost<\/a><a href="#s4">Open<\/a><\/div>/);
+assert.match(renderPage(brow(4, () => "Same")).html, /<a href="#s1">A long claim number 1…<\/a>/);
+assert.doesNotMatch(renderPage(secs(3)).html, /<nav class="ve-toc"/);
+assert.equal((renderPage(secs(5).replace("<main>", '<nav class="mine"></nav><main>')).html.match(/<nav/g) || []).length, 1);
+
+// review 1 (qwen): a Z label sits in the first gap, not beside a box of a row it passes; two Z or row-gap arrows with no end in
+// common never share one gap line (the later one warns); BMP symbols count two cells; a shared max compares as a number;
+// the nav reads a bare eyebrow, and counts only top-level sections; a pair written both ways keeps the sides its ids give
+const fl = (b) => renderPage(page(`<figure><ve-flow label="l">${b}</ve-flow></figure>`));
+const nodes = (s) => s.split(" ").map((p) => { const [id, c, r] = p.split(":"); return `<ve-node id="${id}" at="${c} ${r}">${id}</ve-node>`; }).join("");
+assert.match(fl(nodes("a:1:1 b:3:3 c:3:2 d:1:2") + '<ve-edge from="a" to="b" label="a very long label here"/>').html, /<text class="ve-el r" x="616" y="113">/);
+assert.match(fl(nodes("a:1:1 b:2:3 c:2:2 d:1:2 e:1:3 f:2:1") + '<ve-edge from="a" to="b"/><ve-edge from="e" to="f"/>').warnings.join(), /from e to f runs under box/);
+assert.match(fl(nodes("a:1:2 m:2:2 c:3:2 d:1:1 e:3:1 f:2:1") + '<ve-edge from="a" to="c"/><ve-edge from="d" to="c"/>').warnings.join(), /from d to c runs under box/);
+assert.deepEqual(["✅", "⚠", "★", "a"].map(cells), [2, 2, 2, 1]);
+assert.deepEqual(barX(renderPage(page(bars([["Gemini high", 1]], "100") + bars([["DS", 1]], "100.0")))), [100, 100]);
+assert.match(renderPage(page(Array.from({ length: 4 }, (_, i) => `<section><p class="ve-label">E${i}</p><h2>A long claim ${i}</h2></section>`).join(""))).html, /<div><a href="#s1">E0<\/a>/);
+assert.equal((renderPage(page(`<section><h2>Outer</h2><section><h2>Inner</h2></section></section>` + Array.from({ length: 3 }, (_, i) => `<section><h2>S${i}</h2></section>`).join(""))).html.match(/<nav[\s\S]*?<\/nav>/)[0].match(/<a /g) || []).length, 4);
+assert.match(fl(nodes("a:1:1 b:2:1") + '<ve-edge from="b" to="a"/><ve-edge from="a" to="b"/>').html, /d="M280 60H156"[\s\S]*d="M156 36H280"/);
 
 console.log("Figure check passed");

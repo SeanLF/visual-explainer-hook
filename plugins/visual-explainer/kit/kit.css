@@ -91,6 +91,7 @@
 html { font-size: 17px; }
 * { box-sizing: border-box; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 400 var(--t-body)/1.6 var(--font-body); text-wrap: pretty; font-kerning: normal; font-synthesis: none; -webkit-font-smoothing: antialiased; }
+:lang(ko) :is(h1, h2, h3, p, li, td, th, figcaption) { word-break: keep-all; overflow-wrap: break-word; }
 ::selection { background: var(--accent-dim); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 main { max-width: 64rem; margin: 0 auto; padding: var(--s-8) var(--s-5); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-8); }
@@ -189,7 +190,6 @@ figcaption { font-size: var(--t-body); color: var(--text-dim); margin-top: var(-
 /* flags on <ve-flow> parts: new, gone (an arrow also gets ✕) */
 .ve-n.is-new .sh { stroke: var(--ok); stroke-dasharray: 6 4; }
 .ve-n.is-gone .sh { stroke: var(--risk); stroke-dasharray: 3 4; opacity: .7; }
-.ve-n.is-gone text { text-decoration: line-through; }
 .ve-e.is-new { stroke: var(--ok); }
 .ve-e.is-gone { stroke: var(--risk); stroke-dasharray: 3 4; }
 /* a walked machine (references/machines.md): a state that can still reach a broken rule, the shortest way there, and the state
@@ -275,6 +275,7 @@ button:hover, button:focus-visible { border-color: var(--accent); }
 .ve-bars text { fill: var(--text-dim); dominant-baseline: central; }
 .ve-bars rect { fill: var(--border-bright); transform-box: fill-box; transform-origin: left; transition: transform 900ms var(--ease) 150ms; }
 .ve-bars .hot { fill: var(--accent); }
+.ve-bars .neg { transform-origin: right; }
 .ve-bars .hot + text { fill: var(--text); }
 
 /* small multiples: one mini diagram per case; the changed part takes the case's status color */
