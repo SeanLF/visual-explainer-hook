@@ -26,9 +26,7 @@ main turn ends
          4. mask key-like strings → append "## turn-<ts>-<pid>" entry to logs/<session_id>.md (flock on .lock)
          5. for each model line, in parallel, under a flock on the segment's journal:
               pi -p --model <m> --tools write --no-context-files --session sessions/<sid>.<start|compact uuid>-<tag>.jsonl \
-                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 6 (VE SKILL.md + style-guide, kit, motion, themes, extras) \
-                 --append-system-prompt "Page language: <language>" (Claude Code's "language" setting in ~/.claude/settings.json; unset: the user prompts' language)
-                 < "<log>log lines since the last run</log>" + "Explain ONLY entry ## <id>. Page source path: …" + "Figures: …" + "Final reply: …"
+                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 6 (VE SKILL.md + style-guide, kit, motion, themes, extras)                 < "<log>log lines since the last run</log>" + "Explain ONLY entry ## <id>. Page source path: …" + "Figures: …" + "Final reply: …"
                  (a NEW user message appended to the same journal; .pos records the last log line sent)
               → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
               → the script renders: node kit/render.mjs <src>, whose visual check (headless Chromium) flags overlapping, overflowing, or tiny labels (at 1280px only: VISUAL_EXPLAINER_WIDTHS=1280)
@@ -86,7 +84,7 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - **Append-only journal per session segment** (HISTORY decision 5): each run appends only the new log lines as a new user message, so the previous request is a prefix of the next one and the provider's prefix cache hits. The varying text (entry id, page path) goes last.
 - **pi gotchas:** a journal needs a session header to open; cwd goes into the system prompt, so the hook runs from the data dir; `--no-context-files` keeps any CLAUDE.md/AGENTS.md out; pi has no inter-process lock, so runs are serialized by flock; a changed system prompt is only patched into a live journal (HISTORY mistake 4).
 - **Take the reply from `last_assistant_message`,** never from the transcript, which can still hold the previous turn at Stop time.
-- **Tools `write` (plus `edit` in the repair round), never `read` or bash:** the log is untrusted input, so the explainer cannot run or read anything; everything it needs is in its system prompt and journal; the script renders.
+- **Tools `write` (plus `edit` in the repair round), never `read` or bash, inside bwrap:** the log is untrusted input, so the explainer cannot run or read anything, and it can write only under /tmp, the data dir and the page dir (a missing bwrap logs `ERROR` and runs unconfined); everything it needs is in its system prompt and journal; the script renders.
 - **Masking** is regex only (sk-, gh tokens, xox, AKIA, AIza, 40+ char base64/hex): a shortcut; upgrade to gitleaks if turns carry secrets.
 
 ## Known limits

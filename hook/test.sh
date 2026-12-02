@@ -50,11 +50,4 @@ printf '# comment\nm3 minimax/MiniMax-M3:off   # note\n\nqwen4 qwen-token-plan/q
 run models 'ask with a models file' "$long" >/dev/null
 check "models file runs each line"  "$(grep -c 'Error: stub pi failed' "$t/out")" 2
 check "end-of-line comment ignored" "$(grep -c 'not found' "$t/out")" 0
-# reader's language: Claude Code's "language" setting lands in the system prompt; nothing when it is unset
-mkdir -p "$s/cc" "$s/cc0"; echo '{"language":"Klingon"}' >"$s/cc/settings.json"; rm -f "$t/models"
-export CLAUDE_CONFIG_DIR=$s/cc; sid=s11; run lang 'explain the hook flow in the set language' "$long" >/dev/null
-a1=$(grep -c "^Page language: Klingon$" "$t/args")
-export CLAUDE_CONFIG_DIR=$s/cc0; sid=s12; run nolang 'explain the hook flow with no setting' "$long" >/dev/null
-a0=$(grep -c "^Page language: the language of the user prompts in the log$" "$t/args"); unset CLAUDE_CONFIG_DIR
-check "page language from settings, else the user prompts" "$a1 $a0" "1 1"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

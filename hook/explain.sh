@@ -68,10 +68,12 @@ end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mas
 sys=(--system-prompt "$(cat "$H/contract.md")" --no-skills)
 for doc in SKILL.md references/{style-guide,kit,motion,themes,extras}.md; do
   sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
-# The reader's language = Claude Code's own "language" setting, when set: agent-driven sessions prompt in English while
-# the user reads another language (replay 2026-12-02: 4/4 pages in the set language, 1/4 without). Static, so cached.
-lang=$(jq -r '.language // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null)
-sys+=(--append-system-prompt "Page language: ${lang:-the language of the user prompts in the log}")
+# The explainer writes only under /tmp, the data dir and the page dir: a model once rewrote repo docs it could not read
+# (M3, replay 2026-12-02), and the log is untrusted input. bwrap = bubblewrap; with none, writes are not confined.
+box=(bwrap --ro-bind / / --bind /tmp /tmp --bind "$D" "$D" --bind-try "$OUT" "$OUT" --bind-try "$HOME/.pi" "$HOME/.pi" --dev /dev --proc /proc --)
+command -v bwrap >/dev/null || { box=(); echo "$(date -Is) ERROR bwrap missing: explainer writes are not confined" >>"$D/run.log"; }
+# Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
+sys+=(--append-system-prompt "Write the page in the same language as the log, even though these instructions are in English.")
 
 cd "$D" || exit 1   # fixed cwd: pi puts cwd in the system prompt
 mkdir -p runs
@@ -106,9 +108,9 @@ explain() {
   [ "$end" -gt "$pos" ] && new=$(sed -n "$((pos + 1)),${end}p" "$L" | grep -v '^→ page:')
   # The varying part (entry id, page path) goes LAST, after the log lines.
   # The format below is single-quoted: an apostrophe in its text breaks the live hook.
-  if res=$(printf '<log>\n%s\n</log>\n\nExplain only the log entry headed "## %s"; other entries are background. Page source path: %s\nFinal reply, one line: %s.html | the <h1> text of the page. Or SKIP.\n' \
+  if res=$(printf '<log>\n%s\n</log>\n\nExplain only the log entry headed "## %s"; other entries are background. Write the page to %s\nFinal reply, one line: %s.html | the <h1> text of the page. Or SKIP.\n' \
       "$new" "$id" "$OUT/$page.src.html" "$page" \
-    | "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
+    | "${box[@]}" "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
     [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"; fi   # on failure pos stays, so the next run resends these lines
   # first_cacheRead ≈ the whole previous request on step 1 means the cross-turn cache hit.
   tail -n +$((before + 1)) "$J" | jq -sc --arg id "$page" '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage]
@@ -128,9 +130,9 @@ explain() {
       # One repair round: with no bash the explainer never sees render errors, so pass them back in the same journal,
       # minus the "Look at: <sheet>" line: the docs say to view the sheet, and reading the PNG costs a step and tokens.
       # edit lets a small fix skip rewriting the whole page (HISTORY decision 19).
-      printf 'The script checked the page at %s and found these problems:\n%s\nFix every line marked ✗, and every line saying an arrow runs under a box: edit those parts of the file, or write it whole. The script renders and checks it again; do not do that yourself. Then reply: done\n' \
+      printf 'The script checked the page at %s and found these problems:\n%s\nFix every problem listed above: edit those parts of the file, or write it whole. The script renders and checks it again. Then reply: done\n' \
           "$OUT/$page.src.html" "$(grep -v 'Look at:' <<<"$out")" \
-        | "$@" pi -p --model "$model" --tools write,edit --no-context-files "${sys[@]}" --session "$J" >/dev/null 2>&1
+        | "${box[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files "${sys[@]}" --session "$J" >/dev/null 2>&1
       out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); }
     echo "$out"
     # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does
