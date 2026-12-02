@@ -4,8 +4,8 @@
 This file is the ledger an agent reads before an upgrade: what is ours, what we changed upstream and **why**, and how to rebase.
 
 Remotes: `origin` = github.com/nicezic/visual-explainer-hook, `upstream` = nicobailon/visual-explainer (push disabled).
-Branches: `main` = ours (upstream + our stack, the fork's default branch). `upstream-main` = a mirror of upstream's `main`: never commit to it, only fast-forward.
-`git log --oneline upstream-main..main` lists exactly our commits. Branch upstream PRs (e.g. the `.ve-n` centring doc) from `upstream-main`, never from `main`.
+Branches: `main` = ours (upstream + our stack, the fork's default branch) and the only long-lived branch. A branch for an upstream PR lives until the PR merges or closes, then is deleted here and on origin; older work is kept as tags (`backup/*`, `feat/figures`, `archive/*`).
+`git log --oneline upstream/main..main` lists exactly our commits. Branch upstream PRs from `upstream/main`, never from `main`.
 `git config rerere.enabled true` is set, so a conflict resolved once is replayed on later rebases.
 
 ## Downstream-only (never conflicts)
@@ -45,17 +45,17 @@ Branches: `main` = ours (upstream + our stack, the fork's default branch). `upst
 
 The figure row above was offered as **PR #137 and merged narrower**: `<ve-flow>` for plain box-and-arrow flows only (`a148a62`). The maintainer kept hand-drawn SVG the default where `<ve-flow>` can't draw ("stronger models do well there", 2026-11-25) and left `references/diagrams.md` unchanged, so the auto-layout-first wording stays downstream.
 
-**Offered upstream on 2026-12-02**, each branched from `upstream-main`: #150 `<ve-bars>` columns, negative values and cell widths; #151 a stray closing tag; #152 the word-break rule; #153 arrow labels and band names after every arrow; #154 arrow routing (stacked on #153); #155 box and gap sizing (stacked on #154; replaces #147 and #149). The section nav and the figure-first docs stay ours.
+**Offered upstream on 2026-12-02**, each branched from `upstream/main`: #150 `<ve-bars>` columns, negative values and cell widths; #151 a stray closing tag; #152 the word-break rule; #153 arrow labels and band names after every arrow; #154 arrow routing (stacked on #153); #155 box and gap sizing (stacked on #154; replaces #147 and #149). The section nav and the figure-first docs stay ours.
 
 When an upstream PR candidate lands upstream, drop our line during the rebase and remove its row here.
 
 ## Upgrade (rebase) procedure
 
-1. `git fetch upstream && git branch -f upstream-main upstream/main && git rebase upstream-main main`
+1. `git fetch upstream && git rebase upstream/main main`
 2. On a conflict in an upstream file: take upstream's new text, then re-apply the **intent** from the table above in the fewest words. Never keep a stale copy of their old sentence.
 3. `hook/test.sh` must print `all passed`. Render one page through the visual check: `node plugins/visual-explainer/kit/render.mjs <some>.src.html`.
 4. Restart the live explainer journals, because the preloaded VE docs changed: `hook/HISTORY.md` mistake 4.
-5. Update this table, then `git push origin upstream-main && git push --force-with-lease origin main`.
+5. Update this table, then `git push --force-with-lease origin main`.
 
 ## Setup on a new machine
 

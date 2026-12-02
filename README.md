@@ -9,7 +9,6 @@
 >
 > **Branch tracking**
 > - `main`: this fork (upstream + our commits on top)
-> - [`upstream-main`](../../tree/upstream-main): untouched mirror of upstream's `main`
 >
 > What we changed and how to rebase: [README-DOWNSTREAM.md](README-DOWNSTREAM.md)
 <!-- downstream:end -->
