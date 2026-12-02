@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { renderPage } from "../plugins/visual-explainer/kit/render.mjs";
 import { cells } from "../plugins/visual-explainer/kit/flow.mjs";
 
@@ -28,6 +29,9 @@ assert.deepEqual(renderPage(page(`<details><summary>More</summary>\n${fig("a")}`
 const stray = renderPage(page(`${fig("a")}\n</figure><p>ok</p>`));
 assert.deepEqual([stray.errors, stray.warnings], [[], ["line 3 </figure>: closes nothing, so it was dropped; remove it"]]);
 assert.match(stray.html, /<\/figure>\n<p>ok<\/p>/);
+// dropped before the tags read their text, so a chart label does not keep it
+const inBar = renderPage(page(`<ve-bars max="9" label="Reads"><ve-bar value="1">hit</span></ve-bar></ve-bars>`));
+assert.deepEqual([inBar.errors.length, /hit<\/span>/.test(inBar.html)], [0, false]);
 assert.deepEqual(renderPage(page(fig("a")).replace("</main>", "</main>\n<script>let x = 1;")).errors, ["line 4 <script>: never closed; add </script>"]);
 
 // a <ve-flow> arrow avoids boxes: a turn takes the other corner or crosses in an empty gap, a straight arrow hops over its row; with every way blocked it warns
@@ -43,6 +47,13 @@ assert.match(shut.warnings.join(), /the arrow from a to b runs under box c; move
 const hop = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node>', '<ve-edge from="a" to="c"/>');
 assert.deepEqual(hop.warnings, []);
 assert.match(hop.html, /d="M86 16V-12H614V16"/); // a straight arrow past B hops over its row
+// a hop's legs into the gap count, so a wide label beside the column that pushes it past box d warns; a second hop over one row
+// takes the gap below, past the last row too; four twins stay inside their boxes
+const wide = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="1 3">B</ve-node><ve-node id="c" at="1 2">C</ve-node><ve-node id="d" at="2 1">D</ve-node><ve-node id="e" at="1 4">E</ve-node>', `<ve-edge from="a" to="b"/><ve-edge from="a" to="b"/><ve-edge from="c" to="e" label="abcdefghij abcdefghij abcdefghij abcdefghij"/>`);
+assert.match(wide.warnings.join(), /from a to b runs under box d/);
+const row4 = (edges) => route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="3 1">C</ve-node><ve-node id="d" at="4 1">D</ve-node>', edges);
+assert.match(row4('<ve-edge from="a" to="c"/><ve-edge from="b" to="d"/>').html, /viewBox="0 -42 964 166"[\s\S]*d="M86 16V-12H614V16"[\s\S]*d="M350 80V108H878V80"/);
+assert.deepEqual([...route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node>', '<ve-edge from="a" to="b"/>'.repeat(4)).html.matchAll(/d="M156 ([\d.]+)H280"/g)].map((m) => +m[1]), [24, 40, 56, 72]);
 // a <ve-stack> label is kept inside the drawing by its real width, a wide (CJK) character taking two
 assert.match(renderPage(page('<figure><ve-stack label="l"><ve-bar value="97">A</ve-bar><ve-bar value="3">잘림 확인 건수</ve-bar></ve-stack></figure>')).html, /<text x="736" y="62">잘림 확인 건수 3<\/text>/);
 // on a page box text is never squeezed: the box grows to it, or it wraps (above)
@@ -109,5 +120,16 @@ assert.deepEqual(barX(renderPage(page(bars([["Gemini high", 1]], "100") + bars([
 assert.match(renderPage(page(Array.from({ length: 4 }, (_, i) => `<section><p class="ve-label">E${i}</p><h2>A long claim ${i}</h2></section>`).join(""))).html, /<div><a href="#s1">E0<\/a>/);
 assert.equal((renderPage(page(`<section><h2>Outer</h2><section><h2>Inner</h2></section></section>` + Array.from({ length: 3 }, (_, i) => `<section><h2>S${i}</h2></section>`).join(""))).html.match(/<nav[\s\S]*?<\/nav>/)[0].match(/<a /g) || []).length, 4);
 assert.match(fl(nodes("a:1:1 b:2:1") + '<ve-edge from="b" to="a"/><ve-edge from="a" to="b"/>').html, /d="M280 60H156"[\s\S]*d="M156 36H280"/);
+
+// a cut never splits an emoji, a word is cut only at the widest box, a label below its arrow stays inside the drawing,
+// and a model's arrow labels size the gaps too (upstream's player fixture warned that two labels were wider than their arrow)
+const emoji = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-edge from="a" to="b" label="aaaaaaaaaaaaa🚀bbbbbbbbbbbbb"/></ve-flow></figure>`)).html;
+assert.doesNotMatch(emoji, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+assert.match(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">Authentication</ve-node></ve-flow></figure>')).html, />Authentication<\/text>/);
+const below = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-edge from="a" to="b" label="x"/><ve-edge from="a" to="b" label="word word word word word word word word word word word word word word word word word word"/></ve-flow></figure>`)).html;
+const [, vy, , vh] = below.match(/ve-flow"[^>]*viewBox="([^"]+)"/)[1].split(" ").map(Number);
+assert.ok(Math.max(...[...below.matchAll(/<tspan x="[\d.]+" y="([\d.]+)"/g)].map((m) => +m[1])) + 6 <= vy + vh);
+const machines = new URL("fixtures/machines/", import.meta.url).pathname;
+assert.deepEqual(renderPage(readFileSync(machines + "player.src.html", "utf8"), { root: machines + "repo" }).warnings, []);
 
 console.log("Figure check passed");

@@ -11,6 +11,7 @@ import { drawAuto, drawModel } from "./machine.mjs";
 const GY0 = 56, PAD = 16, TCH = 124 / 14, SCH = 8.72; // per cell: a 17-unit title and a 14-unit mono sub line (Geist Mono, measured 0.623 em)
 const RX = 14, RT = 30; // a region's padding beside and below its nodes, and above them, where its label sits; two regions in adjacent rows keep GY − RX − RT apart
 const CH = 8.72; // one mono character of a 14-unit label (Geist Mono, measured 0.623 em)
+const inPair = (s, i) => /[\uDC00-\uDFFF]/.test(s[i] ?? ""); // a cut at i would split an emoji (a UTF-16 surrogate pair)
 // box text never wraps: a title (17 px) fits about 14 characters, a sub line (14 px mono) about 16; a wide character takes two
 export const cells = (s) => s.length + (s.match(/[\u2190-\u21FF\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]/g)?.length ?? 0);
 export const ifAttrs = (k, cls = "") => `${k.attrs["data-if"] ? ` data-if="${esc(k.attrs["data-if"])}"` : ""}${cls || k.ifOff ? ` class="${cls}${k.ifOff ? `${cls ? " " : ""}is-if-off` : ""}"` : ""}`;
@@ -30,8 +31,8 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     if (cells(t) * ch <= w - m) return [t];
     // break at a space, or after / _ . - · , ) into the two most even lines
     const pick = (cs) => cs.map((i) => [t.slice(0, i).trim(), t.slice(i).trim()]).filter(([a, b]) => a && b).sort((p, q) => Math.max(cells(p[0]), cells(p[1])) - Math.max(cells(q[0]), cells(q[1])))[0];
-    const all = [...Array(t.length).keys()].slice(1), cuts = [...t.matchAll(/[ /_.\-·,)]/g)].map((m) => m.index + (m[0] === " " ? 0 : 1));
-    const best = pick(cuts.length ? cuts : all) ?? [t];
+    const all = [...Array(t.length).keys()].slice(1).filter((i) => !inPair(t, i)), cuts = [...t.matchAll(/[ /_.\-·,)]/g)].map((m) => m.index + (m[0] === " " ? 0 : 1));
+    const best = pick(cuts.length ? cuts : any ? all : []) ?? [t];
     const fit = (s) => cells(s) * ch <= w - m;
     if (!any || best.every(fit)) return best;
     // at the widest box, text two such lines cannot hold takes as many lines as it needs (the box grows taller), and only a
@@ -39,7 +40,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     const out = [""];
     for (let p of t.split(/(?<=[ /_.\-·,)])/)) {
       if (out.at(-1).trim() && !fit((out.at(-1) + p).trim())) out.push("");
-      while (!fit(p.trim())) { let i = p.length - 1; while (i > 1 && !fit(p.slice(0, i))) i--; out[out.length - 1] += p.slice(0, i); out.push(""); p = p.slice(i); }
+      while (!fit(p.trim())) { let i = p.length - 1; while (i > 1 && (!fit(p.slice(0, i)) || inPair(p, i))) i--; out[out.length - 1] += p.slice(0, i); out.push(""); p = p.slice(i); }
       out[out.length - 1] += p;
     }
     return out.map((l) => l.trim()).filter(Boolean);
@@ -51,19 +52,12 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   const colOf = new Map(nodeKs.map((k) => [k.attrs.id, (k.attrs.at || "").trim().split(/[\s,]+/)[0]]));
   // an arrow label is one line per "\n" (stacked arrows), and a line wider than 200 units wraps once, like a box title
   const labelLines = (s) => (page ? s.split("\n") : [s]).flatMap((x) => (page && cells(x) * CH > 200 ? split(x, 216, CH, true) : [x])), labelW = (s) => Math.max(...labelLines(s).map((x) => cells(x) * CH));
-  // a label beside a vertical arrow sits between two rows: on a page that gap grows to hold its lines
-  const GY = page ? Math.max(GY0, ...kids(n).filter((e) => e.name === "ve-edge" && e.attrs.label && colOf.get(e.attrs.from) === colOf.get(e.attrs.to)).map((e) => labelLines(e.attrs.label).length * 17 + 22)) : GY0;
-  // the gap holds the widest label of an arrow across it, and a label beside a vertical arrow (8 right of the line, 16 clear of the next column)
-  const need = Math.max(0, ...kids(n).filter((e) => e.name === "ve-edge" && e.attrs.label).map((e) => (colOf.get(e.attrs.from) !== colOf.get(e.attrs.to) ? labelW(e.attrs.label) + 16 : labelW(e.attrs.label) + 24 - W / 2)));
-  // the gap may grow past 200 while the columns still fit the figure column (984 px at labels shrunk to 12/14)
-  const ncol = Math.max(1, ...[...colOf.values()].map(Number).filter(Boolean)), room = ncol > 1 ? (984 * 14 / 12 - 2 * PAD - ncol * W) / (ncol - 1) : 200;
-  const GX = page ? Math.max(124, Math.min(Math.max(200, room), Math.ceil(need))) : 84;
   const boxes = new Map(), edges = [], scripts = [], regions = new Map(), before = errors.length;
   const place = (k, region) => {
     const m = (k.attrs.at || "").match(/^(\d+(?:\.5)?)[\s,]+(\d+(?:\.5)?)$/);
     if (!k.attrs.id || !m) errors.push(`${where(k)}: needs id="name" and at="column row", for example at="2 1"`);
     else if (boxes.has(k.attrs.id)) errors.push(`${where(k)}: id="${k.attrs.id}" is used twice`);
-    else { boxes.set(k.attrs.id, { k, x: PAD + (m[1] - 1) * (W + GX), y: PAD + (m[2] - 1) * (H + GY) }); region?.ids.push(k.attrs.id); }
+    else { boxes.set(k.attrs.id, { k, c: m[1] - 1, r: m[2] - 1 }); region?.ids.push(k.attrs.id); }
   };
   for (const k of kids(n)) {
     if (k.name === "ve-node") place(k);
@@ -106,6 +100,15 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     edges.splice(0, edges.length, ...m.edges);
     n.machine = m;
   }
+  // the gaps wait for a model's arrows, which replace the written ones, so their labels size them too; then the boxes take their places
+  // a label beside a vertical arrow sits between two rows: on a page that gap grows to hold its lines
+  const GY = page ? Math.max(GY0, ...edges.filter((e) => e.attrs.label && colOf.get(e.attrs.from) === colOf.get(e.attrs.to)).map((e) => labelLines(e.attrs.label).length * 17 + 22)) : GY0;
+  // the gap holds the widest label of an arrow across it, and a label beside a vertical arrow (8 right of the line, 16 clear of the next column)
+  const need = Math.max(0, ...edges.filter((e) => e.attrs.label).map((e) => (colOf.get(e.attrs.from) !== colOf.get(e.attrs.to) ? labelW(e.attrs.label) + 16 : labelW(e.attrs.label) + 24 - W / 2)));
+  // the gap may grow past 200 while the columns still fit the figure column (984 px at labels shrunk to 12/14)
+  const ncol = Math.max(1, ...[...colOf.values()].map(Number).filter(Boolean)), room = ncol > 1 ? (984 * 14 / 12 - 2 * PAD - ncol * W) / (ncol - 1) : 200;
+  const GX = page ? Math.max(124, Math.min(Math.max(200, room), Math.ceil(need))) : 84;
+  for (const b of boxes.values()) Object.assign(b, { x: PAD + b.c * (W + GX), y: PAD + b.r * (H + GY) });
   // the box (other than its ends) that a path of [x1, y1, x2, y2] segments runs under, if any
   const under = (segs, a, b) => [...boxes.values()].find((o) => o !== a && o !== b && segs.some(([sx, sy, ex, ey]) => Math.max(sx, ex) > o.x + 1 && Math.min(sx, ex) < o.x + W - 1 && Math.max(sy, ey) > o.y + 1 && Math.min(sy, ey) < o.y + H - 1));
   // boxes with more than one labeled arrow out: their turning arrows put the label on their own last leg
@@ -122,7 +125,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     return [id, { k: g.k, ids: g.ids, x, y, w: Math.max(Math.max(...bs.map((b) => b.x)) + W + RX - x, cells(g.k.attrs.label || id) * (CH + 1.12) + 24), h: Math.max(...bs.map((b) => b.y)) + H + RX - y }];
   }));
   // a label beside a vertical arrow can reach past the outer boxes; the drawing widens to hold it
-  let lo = 0, hi = Math.max(width, ...[...rects.values()].map((r) => r.x + r.w + 4)), top = 0;
+  let lo = 0, hi = Math.max(width, ...[...rects.values()].map((r) => r.x + r.w + 4)), top = 0, bot = height;
   const edgeSvg = edges.filter((e) => (boxes.has(e.attrs.from) || rects.has(e.attrs.from)) && boxes.has(e.attrs.to) && e.attrs.from !== e.attrs.to).map((e) => {
     const a = boxes.get(e.attrs.from) ?? rects.get(e.attrs.from), b = boxes.get(e.attrs.to), lift = !boxes.has(e.attrs.from);
     let side = 0;
@@ -136,11 +139,11 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
       else if (used.has(side)) warnings.push(`${where(e)}: two lifted arrows leave region "${e.attrs.from}" on its ${side < 0 ? "left" : "right"}; put ${e.attrs.to} at the other end of its row`);
       lifts.set(e.attrs.from, used.add(side));
     }
-    // arrows between the same two boxes (either way) run side by side, 24 apart, instead of on top of each other
+    // arrows between the same two boxes (either way) run side by side, 24 apart (closer when more would reach past the box), instead of on top of each other
     const twins = edges.filter((t) => (t.attrs.from === e.attrs.from && t.attrs.to === e.attrs.to) || (t.attrs.from === e.attrs.to && t.attrs.to === e.attrs.from));
     // a pair written both ways keeps the side its ids give it; more twins spread in write order
     const pair = [e.attrs.from, e.attrs.to].sort().join(">");
-    const off = twins.length === 2 && twins[0].attrs.from !== twins[1].attrs.from ? (e.attrs.from < e.attrs.to ? -12 : 12) : twins.length > 1 ? (twins.indexOf(e) - (twins.length - 1) / 2) * 24 : 0;
+    const off = twins.length === 2 && twins[0].attrs.from !== twins[1].attrs.from ? (e.attrs.from < e.attrs.to ? -12 : 12) : twins.length > 1 ? (twins.indexOf(e) - (twins.length - 1) / 2) * Math.min(24, (H - 16) / (twins.length - 1)) : 0;
     const [ax, ay, bx, by] = [a.x + W / 2, a.y + H / 2, b.x + W / 2, b.y + H / 2];
     const x1 = bx > ax ? a.x + W : a.x, y2 = by > ay ? b.y : b.y + H;
     let d, mx, my, segs, lw = 0, vertical = false;
@@ -151,17 +154,19 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     }
     else if (ay === by) { const x2 = bx > ax ? b.x : b.x + W; // an arrow past an empty cell keeps its label (and ✕) in the first gap, clear of the row turning arrows use
       const far = Math.abs(x2 - x1) > GX + 1; segs = [[x1, ay, x2, ay]]; lw = far ? GX : Math.abs(x2 - x1); d = `M${x1} ${ay + off}H${x2}`; mx = far ? x1 + Math.sign(x2 - x1) * GX / 2 : (x1 + x2) / 2; my = ay + off;
-      // a straight arrow that would run under a box hops over its row, through the gap above it (below it, when another arrow already runs above)
-      const dn = shares(a.y - GY / 2, ax, bx) && [...boxes.values()].some((o) => o.y > a.y) && !shares(a.y + H + GY / 2, ax, bx);
+      // a straight arrow that would run under a box hops over its row, through the gap above it (below it, when another arrow already
+      // runs above and none below, the drawing growing past the last row)
+      const dn = shares(a.y - GY / 2, ax, bx) && !shares(a.y + H + GY / 2, ax, bx);
       const yj = (dn ? a.y + H + GY / 2 : a.y - GY / 2) + off, ye = dn ? H : 0;
-      if (page && under(segs, a, b)) { rowLegs.push([yj - off, Math.min(ax, bx), Math.max(ax, bx)]); segs = [[ax, yj, bx, yj]]; lw = Math.abs(bx - ax); d = `M${ax + off} ${a.y + ye}V${yj}H${bx + off}V${b.y + ye}`; mx = (ax + bx) / 2; my = yj; top = Math.min(top, yj - 30); }
+      if (page && under(segs, a, b)) { rowLegs.push([yj - off, Math.min(ax, bx), Math.max(ax, bx)]); segs = [[ax, yj, bx, yj]]; lw = Math.abs(bx - ax); d = `M${ax + off} ${a.y + ye}V${yj}H${bx + off}V${b.y + ye}`; mx = (ax + bx) / 2; my = yj; top = Math.min(top, yj - 30); bot = Math.max(bot, yj + PAD); }
     }
     else if (ax === bx) { const y1 = by > ay ? a.y + H : a.y; segs = [[ax, y1, ax, y2]]; d = `M${ax + off} ${y1}V${y2}`; mx = ax + off; my = Math.abs(y2 - y1) > GY + 1 ? y1 + Math.sign(y2 - y1) * GY / 2 : (y1 + y2) / 2; vertical = true;
       // and a straight vertical one hops beside its column, through the gap on the right
       // it runs right of every label beside the other vertical arrows of its column
       const beside = edges.filter((t) => t !== e && t.attrs.label && colOf.get(t.attrs.from) === colOf.get(t.attrs.to) && colOf.get(t.attrs.from) === colOf.get(e.attrs.from)).map((t) => labelW(t.attrs.label));
       const xj = Math.max(a.x + W + GX / 2, ax + 20 + Math.max(0, ...beside)) + off;
-      if (page && under(segs, a, b)) { segs = [[xj, ay, xj, by]]; d = `M${a.x + W} ${ay + off}H${xj}V${by + off}H${b.x + W}`; mx = xj; my = (ay + by) / 2; hi = Math.max(hi, xj + 8); }
+      // its two legs into the gap count too: a wide label beside the column can push the hop past the next box
+      if (page && under(segs, a, b)) { segs = [[a.x + W, ay, xj, ay], [xj, ay, xj, by], [xj, by, b.x + W, by]]; d = `M${a.x + W} ${ay + off}H${xj}V${by + off}H${b.x + W}`; mx = xj; my = (ay + by) / 2; hi = Math.max(hi, xj + 8); }
     }
     else {
       // today's turn (along the start's row, then into the end's column) unless it runs under a box and the other turn does not
@@ -198,6 +203,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     // more lines stack upward above an arrow, downward below it, and centered beside a vertical one
     const y0 = vertical ? my + 5 - (17 * (lines.length - 1)) / 2 : off > 0 ? my + 17 : my - 9 - 17 * (lines.length - 1);
     if (lines.length > 1) top = Math.min(top, y0 - 16);
+    if (lines.length) bot = Math.max(bot, y0 + 17 * (lines.length - 1) + 6);
     const label = !e.attrs.label ? "" : lines.length === 1 ? `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r}${squeeze} x="${lx}" y="${y0}">${esc(lines[0])}</text>`
       : `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r}>${lines.map((s, i) => `<tspan x="${lx}" y="${y0 + 17 * i}">${esc(s)}</tspan>`).join("")}</text>`;
     // labels and ✕ marks are drawn after every arrow, so their halo sits on any line that crosses them
@@ -234,5 +240,5 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   // a page column holds 984 px at 1280 px (5 boxes in a row need 1053), so a wider drawing scrolls sideways in its frame
   // shortcut: measured on the default layout; beside the side section nav the column is narrower, so a drawing just under 984 px still scrolls there unwarned
   if (page && min > 984) warnings.push(`${where(n)}: the drawing needs ${min} px to keep labels at 12 px, wider than a page column (984 px at 1280 px), so it scrolls sideways; keep at most 4 columns, for example by running it top-down (swap the two numbers of each at="column row"), and keep labels beside vertical arrows short`);
-  return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${height - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[0]).join("")}${regionSvg.map((g) => g[1]).join("")}${edgeSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
+  return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${bot - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[0]).join("")}${regionSvg.map((g) => g[1]).join("")}${edgeSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
 }
