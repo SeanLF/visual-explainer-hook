@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Per-model scoreboard from the run journals: pages / SKIP / failed, pages with a ✗ and kept % (decision 22), time to a page, reads.
+# Per-model scoreboard from the run journals: pages / SKIP / failed, repair rounds, time to a page, reads.
 # Args: [since] [until] as YYYYMMDD-HHMMSS (default since: start of the system-prompt setup).
 # Periods: write-only 20261114-024100 .. 20261114-042300, read+write from 20261114-042300.
 D=${XDG_STATE_HOME:-$HOME/.local/state}/visual-explainer-hook OUT=${VISUAL_EXPLAINER_OUTPUT_DIR:-$HOME/.agents/diagrams} since=${1:-20261114-024100} until=${2:-}
@@ -13,18 +13,16 @@ for j in "$D"/runs/turn-*.jsonl; do
     | (($m[-1].content // []) | map(select(.type=="text") | .text) | join("") | gsub("^\\s+|\\s+$"; "")) as $reply
     | {tag: $tag, sec: ((.[-1].timestamp | t) - (.[0].timestamp | t)), steps: ($m | length),
        reads: ([$m[] | .content[]? | select(.type=="toolCall" and .name=="read")] | length),
-       chk: ([.[] | select(.type=="check")] | last),   # checks from explain.sh (runs before decision 22 have none)
+       repaired: ([$msgs[] | select(.role=="user") | [.content[]? | .text? // empty] | join("") | select(test("^(Render failed|The script checked the page)"))] | length > 0),   # a repair message starts so; a log quoting it does not
        # shortcut: a page gone from the output dir (/tmp keeps a day) counts by its "<page>.html | <title>" reply (a repair round may reply otherwise), so an old failed render counts as a page
        r: (if $f == "page" or ($f == "none" and ([$m[] | .content[]? | select(.type=="text") | .text] | any(test("\\.html \\|")))) then "page"
            elif ($m | length) == 0 or ($m[-1].stopReason // "") == "toolUse" then "running"
            elif $f == "fail" then "fail" elif $reply == "SKIP" then "skip" else "fail" end)}' "$j"
 done | jq -rs 'def avg(f): if length > 0 then (map(f)|add/length*10|round/10) else "-" end;
-  ["model","runs","page","skip","fail","x_pages","kept_pct","page_avg_s","page_min_s","page_max_s","steps_avg","reads_avg","running"],
+  ["model","runs","page","skip","fail","repaired","page_avg_s","page_min_s","page_max_s","steps_avg","reads_avg","running"],
   (group_by(.tag)[] | . as $all | map(select(.r != "running")) as $d | [$d[] | select(.r=="page")] as $p
    | [$all[0].tag, ($d|length), ($p|length), ([$d[]|select(.r=="skip")]|length), ([$d[]|select(.r=="fail")]|length),
-      ([$p[]|select(.chk)] | if length == 0 then "-" else map(select(.chk.x > 0)) | length end),
-      ([$p[]|.chk.kept // empty] | if length == 0 then "-" else (map(.[1]) | add) as $t | if $t == 0 then "-" else (map(.[0]) | add) / $t * 1000 | round / 10 end end),
-      ($p|avg(.sec)|if type=="number" then round else . end),
+      ([$d[]|select(.repaired)]|length), ($p|avg(.sec)|if type=="number" then round else . end),
       ($p|map(.sec)|min // "-"), ($p|map(.sec)|max // "-"),
       ($d|avg(.steps)), ($d|avg(.reads)), (($all|length) - ($d|length))])
   | @tsv' | column -t
