@@ -73,7 +73,7 @@ box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --
   --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
 command -v bwrap >/dev/null || { box=(); echo "$(date -Is) ERROR bwrap missing: explainer writes are not confined" >>"$D/run.log"; }
 # Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
-sys+=(--append-system-prompt "Write the page in the same language as the log, even though these instructions are in English.")
+sys+=(--append-system-prompt "Write the page in the language of the agent's replies in the log, even though these instructions are in English.")
 
 cd "$D" || exit 1   # fixed cwd: pi puts cwd in the system prompt
 mkdir -p runs "$OUT"
