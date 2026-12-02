@@ -28,11 +28,21 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     // a bold title (wide capitals) keeps 12 clear of each side, so an arrow end beside it never touches it; mono text keeps 8
     const m = ch === TCH ? 24 : 16;
     if (cells(t) * ch <= w - m) return [t];
-    // break at a space, or after / _ . - · , ); when no such break gives two lines that fit (wide text often has none), break anywhere
+    // break at a space, or after / _ . - · , ) into the two most even lines
     const pick = (cs) => cs.map((i) => [t.slice(0, i).trim(), t.slice(i).trim()]).filter(([a, b]) => a && b).sort((p, q) => Math.max(cells(p[0]), cells(p[1])) - Math.max(cells(q[0]), cells(q[1])))[0];
     const all = [...Array(t.length).keys()].slice(1), cuts = [...t.matchAll(/[ /_.\-·,)]/g)].map((m) => m.index + (m[0] === " " ? 0 : 1));
     const best = pick(cuts.length ? cuts : all) ?? [t];
-    return any && best.length > 1 && Math.max(cells(best[0]), cells(best[1])) * ch > w - m ? pick(all) ?? best : best;
+    const fit = (s) => cells(s) * ch <= w - m;
+    if (!any || best.every(fit)) return best;
+    // at the widest box, text two such lines cannot hold takes as many lines as it needs (the box grows taller), and only a
+    // piece wider than the box breaks inside a word: "settings.json" is never cut where a line break would do
+    const out = [""];
+    for (let p of t.split(/(?<=[ /_.\-·,)])/)) {
+      if (out.at(-1).trim() && !fit((out.at(-1) + p).trim())) out.push("");
+      while (!fit(p.trim())) { let i = p.length - 1; while (i > 1 && !fit(p.slice(0, i))) i--; out[out.length - 1] += p.slice(0, i); out.push(""); p = p.slice(i); }
+      out[out.length - 1] += p;
+    }
+    return out.map((l) => l.trim()).filter(Boolean);
   };
   const fits = (w) => nodeKs.every((k) => split(titleOf(k), w).every((l) => cells(l) * TCH <= w - 24) && subsOf(k).every((s) => split(s, w, SCH).every((l) => cells(l) * SCH <= w - 16)));
   let W = 140; while (page && W < 220 && !fits(W)) W += 4;
@@ -190,6 +200,8 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     else for (const [t, ch] of [...lines.map((l) => [l, TCH]), ...subs.flatMap((s) => split(textOf(s).trim(), W, SCH)).map((l) => [l, SCH])])
       if (cells(t) * ch > (W - 16) * 1.25) warnings.push(`${where(k)}: "${t}" is wider than the widest box (220 units); shorten it and put a long name or path in the prose`);
     const subLines = (s) => (page ? split(textOf(s).trim(), W, SCH) : [textOf(s).trim()]), sl = Math.max(1, ...subs.map((s) => subLines(s).length));
+    if (page) for (const [t, n] of [[titleOf(k), lines.length], ...subs.map((s) => [textOf(s).trim(), subLines(s).length])])
+      if (n > 2) warnings.push(`${where(k)}: "${t}" takes ${n} lines in its box; shorten it and put a long name or path in the prose`);
     const ty = H / 2 - ((lines.length - 1) * 19 + (subs.length ? 21 + (sl - 1) * 17 : 0)) / 2 + (subs.length ? 3.5 : 0) + (db ? 6 : 0);
     const shape = db ? `<path class="sh" d="M0 8V${H - 8}A${W / 2} 8 0 0 0 ${W} ${H - 8}V8"/><ellipse class="sh lid" cx="${W / 2}" cy="8" rx="${W / 2}" ry="8"/>` : `<rect class="sh" width="${W}" height="${H}" rx="6"/>`;
     // <small data-if="…"> lets one box show a different line under each answer

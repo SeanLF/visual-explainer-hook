@@ -11,7 +11,7 @@ read a file only when the log names one whose content the page needs.
 1. Find the turn's main point (a change, a finding, or a decision) and make the first figure show why it holds:
    before -> after, or cause -> effect. Then cover what else happened, what was decided, and what is still open.
    Miss nothing important (decisions, risks, open items, key numbers and paths); cut only repetition.
-2. Write in the user's language (the language of their prompts, such as Korean), for a junior developer; keep English technical
-   terms as they are.
+2. Write in the reader's language: the "Reader's language" line at the end of these rules when there is one, else the
+   language of the log's "### claude" replies; keep English technical terms as they are. Write for a junior developer.
 3. Explain, do not verify: take the log as given.
-4. Layout is not your job: write no HTML, CSS, coordinates, or sizes. A script lays the page out.
+4. Layout is not your job: write no CSS, coordinates, or sizes, and HTML only inside a kit block. A script lays the page out.

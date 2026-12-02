@@ -11,14 +11,15 @@ assert.deepEqual([...numbered.html.matchAll(/<span class="fig-n">([^<]*)<\/span>
 assert.match(numbered.html, /See <a href="#b">Fig\. 2<\/a> and <a href="#a">Fig\. 1<\/a>/);
 assert.equal(renderPage(numbered.html).html, numbered.html);
 
-// a <ve-flow> box title fits about 14 characters and a sub line about 16 (a CJK character takes two); longer text warns, and the drawing stays as written up to the squeeze below
+// on a page a <ve-flow> box grows to its text (140-220 units); text past two lines at 220 wraps on and warns, and a word is cut only when it alone is wider than the box
 const box = (t, sub = "") => renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1"${sub && ` sub="${sub}"`}>${t}</ve-node></ve-flow></figure>`)).warnings;
 assert.deepEqual(box("abcdefghijklmn", "deleteProject()1"), []);
 assert.deepEqual(box("세션 토큰 갱신"), []);
 assert.deepEqual(box("Auth\n          service"), []);
-assert.match(box("abcdefghijkl&nbsp;&nbsp;m").join(), /is 15 characters wide/); // SVG keeps &nbsp;, so it counts
-assert.match(box("abcdefghijklmno").join(), /"abcdefghijklmno" is 15 characters wide; a box title fits about 14/);
-assert.match(box("API", "토큰 저장소 위치 확인").join(), /"토큰 저장소 위치 확인" is 21 characters wide; a box sub line fits about 16/);
+assert.deepEqual(box("abcdefghijklmno", "토큰 저장소 위치 확인"), []);
+const cut = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">explain.sh : ~/.claude/settings.json 의 language 읽기</ve-node></ve-flow></figure>`));
+assert.match(cut.warnings.join(), /takes 3 lines in its box/); assert.match(cut.html, />[^<]*settings\.json[^<]*<\/text>/);
+assert.match(box("API", "turn-20261201-213732-3317774, model-written kit HTML, main 6a1e52c").join(), /takes 3 lines in its box/);
 
 assert.deepEqual(renderPage(page(`${fig("a")}<a href="#c"></a>`)).errors, ['line 2 <a>: href="#c" names no numbered <figure>']);
 assert.deepEqual(renderPage(page(`<details><summary>More</summary>\n${fig("a")}`)).errors, ["line 2 <details>: never closed; add </details>"]);
@@ -40,15 +41,15 @@ assert.deepEqual(hop.warnings, []);
 assert.match(hop.html, /d="M86 16V-12H614V16"/); // a straight arrow past B hops over its row
 // a <ve-stack> label is kept inside the drawing by its real width, a wide (CJK) character taking two
 assert.match(renderPage(page('<figure><ve-stack label="l"><ve-bar value="97">A</ve-bar><ve-bar value="3">잘림 확인 건수</ve-bar></ve-stack></figure>')).html, /<text x="736" y="62">잘림 확인 건수 3<\/text>/);
-// box text up to 1.25x its room is squeezed to fit (the warning stays); longer text draws as written, so the visual check reports it
-assert.match(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmno</ve-node></ve-flow></figure>')).html, /textLength="124"/);
+// on a page box text is never squeezed: the box grows to it, or it wraps (above)
+assert.doesNotMatch(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmno</ve-node></ve-flow></figure>')).html, /textLength/);
 assert.doesNotMatch(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmnopqrstu</ve-node></ve-flow></figure>')).html, /textLength/);
 
-// a <ve-flow> wider than a page column (5 boxes in a row, or 4 with a long label beside a vertical arrow) warns, and its layout stays as written
+// a <ve-flow> wider than a page column (5 boxes in a row) warns, and its layout stays as written; a long label beside a vertical arrow wraps, so 4 still fit
 const flow = (n) => renderPage(page(`<figure><ve-flow label="l">${[...Array(n)].map((_, i) => `<ve-node id="n${i}" at="${i + 1} 1">N</ve-node>`).join("")}</ve-flow></figure>`));
 assert.deepEqual(flow(4).warnings, []);
 assert.match(flow(5).warnings.join(), /needs 1053 px to keep labels at 12 px, wider than a page column/);
 assert.match(flow(5).html, /ve-flow"[^>]*viewBox="\S+ \S+ 1228 96"/);
-assert.match(renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="4 1">A</ve-node><ve-node id="b" at="4 2">B</ve-node><ve-edge from="a" to="b" label="retries with exponential backoff later"/></ve-flow></figure>`)).warnings.join(), /wider than a page column/);
+assert.deepEqual(renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="4 1">A</ve-node><ve-node id="b" at="4 2">B</ve-node><ve-edge from="a" to="b" label="retries with exponential backoff later"/></ve-flow></figure>`)).warnings, []);
 
 console.log("Figure check passed");

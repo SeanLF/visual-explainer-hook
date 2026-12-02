@@ -8,13 +8,17 @@ The lead: one sentence a reader can stop after.
 ...
 ```
 
+```kpis The numbers that matter
+...
+```
+
 ## A section heading that states its takeaway
 Paragraphs, lists, Markdown tables, `code`, **one key phrase**, code fences.
 ~~~
 
 Figures are fenced blocks; the text after the block's name is its caption. Open the page with the figure of
-the main point. Use flow for causes and paths, compare for before/after or options, bars for numbers, a
-Markdown table for rows of facts.
+the main point. Use flow for causes and paths, compare for before/after
+or options, bars for numbers on one scale, kpis for 2-4 key numbers, a Markdown table for rows of facts.
 
 ## flow: boxes and arrows, laid out left to right in the order written
 ~~~
@@ -30,6 +34,7 @@ API -> Postgres : miss, 9 ms [key]
 - A line [band name] (or [lane]) starts a new band of rows below; names restart in each band, so before and
   after bands can reuse them.
 - Box names are names, not sentences (a long path goes in the prose). At most about 10 boxes.
+- Every box has an arrow. Items with no arrows between them are a list or a table; before/after is a compare.
 
 ## compare: columns side by side
 ~~~
@@ -51,3 +56,19 @@ DeepSeek high: 83 s
 ```
 ~~~
 `label: value unit`, the same unit on every row.
+
+## kpis: 2-4 key numbers as cards
+~~~
+```kpis The numbers that decide it
+Page time: 6 s [key]
+Errors: 0
+Facts kept: 97 %
+```
+~~~
+`label: value unit`; the value may also be a word.
+
+## kit: only when no block can show it
+Prefer the blocks above: flow, compare, bars, or a Markdown table. They are laid out for you and cannot break.
+Only for what none of them can show (cards, steps, stacks, waffles, ...), write the kit part from the
+kit reference (read {KIT} first) inside a ```kit fence with its caption, e.g. ```kit Three numbers decide it. No <style>, no <script>,
+and boxes and arrows always go in a flow block, never hand-written.

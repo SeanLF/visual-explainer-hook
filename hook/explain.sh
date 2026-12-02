@@ -21,6 +21,7 @@ fi
 in=$1; trap 'rm -f "$in"' EXIT
 reply=$(jq -r '.last_assistant_message // ""' "$in")
 cwd=$(jq -r '.cwd // ""' "$in")
+proj=${cwd:+$(basename "$cwd")}; b=$(git -C "${cwd:-/}" branch --show-current 2>/dev/null); proj=$proj${b:+ · $b}   # the page's eyebrow
 # One log per Claude session, so other sessions (concurrent or earlier) never leak into this one's ctx.
 sid=$(jq -r '.session_id // ""' "$in"); sid=${sid//[^A-Za-z0-9_-]/_}   # sanitized: it becomes a file name
 L="$D/logs/${sid:-nosession}.md"; mkdir -p "$D/logs"
@@ -60,9 +61,15 @@ end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mas
 
 # Rules (contract.md) REPLACE pi's own coding-assistant prompt, whose "inspect files" role and pi-doc pointers made
 # explainers wander; --no-skills drops pi's skill list. The format sheet (format.md) follows: the reply IS the page,
-# Markdown with flow / compare / bars blocks, and page.mjs + the kit lay it out (HISTORY decision 22), so no VE docs
-# are preloaded and the model writes no HTML. All static, so the prefix stays cache-friendly.
-sys=(--system-prompt "$(cat "$H/contract.md")" --append-system-prompt "$(cat "$H/format.md")" --no-skills)
+# Markdown with flow / compare / bars / kpis blocks, and page.mjs + the kit lay it out (HISTORY decision 22), so no VE docs
+# are preloaded and the model writes HTML only inside a kit block. All static, so the prefix stays cache-friendly.
+# kit.md is read on demand, its path put in for {KIT} (bench 2026-12-02: same kept as preloading it, 0 ✗ vs 3, 1 s faster).
+kit=$(readlink -f "$VE/references/kit.md"); fmt=$(cat "$H/format.md")
+sys=(--system-prompt "$(cat "$H/contract.md")" --append-system-prompt "${fmt//\{KIT\}/$kit}" --no-skills)
+# The reader's language = Claude Code's own "language" setting, when set: agent-driven sessions prompt in English while
+# the user reads another language (replay 2026-12-02: 4/4 pages in the set language, 1/4 without). Static, so cached.
+lang=$(jq -r '.language // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null)
+[ -n "$lang" ] && sys+=(--append-system-prompt "Reader's language (the user's Claude Code setting): $lang")
 
 cd "$D" || exit 1   # fixed cwd: pi puts cwd in the system prompt
 mkdir -p runs "$OUT"   # the reply is written to $OUT/<page>.md
@@ -116,7 +123,7 @@ explain() {
   if [ "${res%% *}" = "$page.html" ]; then
     # page.mjs lays the reply out as kit tags (a block it cannot read stays plain text and logs UNPARSED); the kit renders
     # it and runs the visual check. A ✗ is logged, never sent back: no repair round, no second model call (decision 22).
-    pm=$(node "$H/page.mjs" "$md" "$OUT/$page.src.html" 2>&1); [ -n "$pm" ] && echo "$pm"
+    pm=$(VE_PROJECT=$proj node "$H/page.mjs" "$md" "$OUT/$page.src.html" 2>&1); [ -n "$pm" ] && echo "$pm"
     out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); echo "$out"
     # the three checks per page (decision 22): ✗ lines, unread blocks, and kept = the reply's facts found on the page
     check=$(jq -nc --argjson x "$(grep -c '✗' <<<"$out")" --argjson u "$(grep -c UNPARSED <<<"$pm")" \
