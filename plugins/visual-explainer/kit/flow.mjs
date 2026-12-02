@@ -114,7 +114,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   const lifts = new Map(); // region id → the sides its lifted arrows already leave from
   const rowLegs = []; // [y, x from, x to] of arrows already run along a gap between rows, which another may not share
   const shares = (y, x1, x2) => rowLegs.some(([v, l, r]) => v === y && l < Math.max(x1, x2) && r > Math.min(x1, x2));
-  const zLegs = []; // [x, y from, y to, pair] of arrows already run down a gap between columns, likewise
+  const zLegs = []; // [x, y from, y to, pair, from, to] of arrows already run down a gap between columns, likewise
   const width = Math.max(...[...boxes.values()].map((b) => b.x)) + W + PAD, height = Math.max(...[...boxes.values()].map((b) => b.y)) + H + PAD;
   const rects = new Map([...regions].filter(([, g]) => g.ids.length).map(([id, g]) => {
     const bs = g.ids.map((i) => boxes.get(i)), x = Math.min(...bs.map((b) => b.x)) - RX, y = Math.min(...bs.map((b) => b.y)) - RT;
@@ -226,12 +226,13 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   }
   const x0 = Math.floor(lo), w = Math.ceil(hi) - x0;
   const y0 = Math.min(0, top, ...[...rects.values()].map((r) => r.y - 4));
-  const regionSvg = [...rects].map(([id, r]) => `<rect class="ve-bnd" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="8"/><text class="ve-bnd-t" x="${r.x + 12}" y="${r.y + 20}">${esc(r.k.attrs.label || id)}</text>`);
+  // a band's name goes with the arrow labels, after every arrow, so its halo sits on a line that crosses it
+  const regionSvg = [...rects].map(([id, r]) => [`<rect class="ve-bnd" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="8"/>`, `<text class="ve-bnd-t" x="${r.x + 12}" y="${r.y + 20}">${esc(r.k.attrs.label || id)}</text>`]);
   // tokens sit between the arrows and the boxes, so a token enters a box and leaves from the far side
   // on a page, 14-unit labels stay at 12 px or more on narrow screens, and a small drawing does not grow past 1.3×
   const min = Math.ceil((w * 12) / 14), size = page ? ` ve-flow" style="--min: ${min}px; --max: ${Math.round(w * 1.3)}px` : "";
   // a page column holds 984 px at 1280 px (5 boxes in a row need 1053), so a wider drawing scrolls sideways in its frame
   // shortcut: measured on the default layout; beside the side section nav the column is narrower, so a drawing just under 984 px still scrolls there unwarned
   if (page && min > 984) warnings.push(`${where(n)}: the drawing needs ${min} px to keep labels at 12 px, wider than a page column (984 px at 1280 px), so it scrolls sideways; keep at most 4 columns, for example by running it top-down (swap the two numbers of each at="column row"), and keep labels beside vertical arrows short`);
-  return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${height - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.join("")}${edgeSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
+  return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${height - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[0]).join("")}${regionSvg.map((g) => g[1]).join("")}${edgeSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
 }

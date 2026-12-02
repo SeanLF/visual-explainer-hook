@@ -34,7 +34,7 @@ The kit is the shared CSS, fonts, SVG defs, and script of every page. You write 
 
 The renderer adds the charset, viewport, favicon, fonts, kit CSS and script, and the SVG defs (`#ve-ah` arrowhead, `#ve-node` fill, `#ve-w-on` / `#ve-w-off` waffle cells).
 
-It also numbers each empty `.fig-n` in page order, and writes that number into an empty `<a href="#id"></a>` that points at `<figure id="id">`. A tag left open or a closing tag with nothing to close is a render error.
+It also numbers each empty `.fig-n` in page order, and writes that number into an empty `<a href="#id"></a>` that points at `<figure id="id">`. A tag left open is a render error; a closing tag with nothing to close is dropped, as a browser drops it, with a warning.
 
 **Registers:** `data-register="instrument"` (default), `blueprint`, `paper`, or `editorial` (`style-guide.md`). Use the tokens as `var(--accent)`, `var(--s-4)`; a page's own `:root { --accent: … }` wins over the kit.
 
@@ -67,11 +67,11 @@ A tag becomes the SVG it describes. Put `<ve-bars>` and `<ve-waffle>` in a `.kpi
 <ve-stack unit="k" label="Postgres serves 6k of 100k reads"><ve-bar value="94">Redis</ve-bar><ve-bar value="6" hot>Postgres</ve-bar></ve-stack>
 ```
 
-- **Bars:** rows in the order written, from zero, each value with its unit; `hot` marks the bar that matters. Charts with the same `max` share one scale, with labels of up to 9 characters and values (with unit) of up to 6; longer is a render error.
+- **Bars:** rows in the order written, from zero, each value with its unit; `hot` marks the bar that matters. A negative value draws left of a zero line. Charts with the same `max` share one scale and line up: their label and value columns fit the longest among them (a CJK character counts as two, and a label past 24 characters warns). A value past `max` stretches that scale to it, with a warning.
 - **Waffle:** `value` is a whole number from 0 to 100; `note` names the off cells.
 - **Stack:** one bar split in proportion; a narrow segment's label drops a row.
 
-`<ve-flow>` lays out boxes and arrows on a grid, so you write no coordinates, and brings its own `.frame`.
+`<ve-flow>` lays out boxes and arrows on a grid, so you write no coordinates, and brings its own `.frame`. On a page each box grows to its longest text, up to two lines, and the gaps grow to their arrow labels; on a plan a box keeps 140×64, so a title fits about 14 characters and a `sub` line about 16 (a CJK character counts as two). Put a long name or path in the prose.
 
 ```html
 <figure class="ve-steps">
@@ -87,7 +87,7 @@ A tag becomes the SVG it describes. Put `<ve-bars>` and `<ve-waffle>` in a `.kpi
 </figure>
 ```
 
-Flags: `key`, `hot`, `async`, `new`, `gone`. `data-s` and `data-ref` work as on drawn parts; each arrow with `data-s` gets a replay token. Arrow labels about 12 characters at most. A box title fits about 14 characters and a `sub` line about 16 (a CJK character counts as two): put a long name or path in the prose. Render errors name their line: `line 42 <ve-bar>: value="-3" is negative`.
+Flags: `key`, `hot`, `async`, `new`, `gone`. `data-s` and `data-ref` work as on drawn parts; each arrow with `data-s` gets a replay token. Arrow labels about 12 characters at most. Render errors name their line: `line 42 <ve-bar>: value="12%" is not a number`.
 
 A state machine in the user's code: a `<script type="text/plain" model>` child walks it, and the render draws the arrows, the marks, and the replay (`machines.md`).
 
