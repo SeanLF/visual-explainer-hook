@@ -3,8 +3,16 @@
 set -u
 H=$(dirname "$(readlink -f "$0")")
 s=$(mktemp -d); t=$s/visual-explainer-hook; mkdir -p "$t"; trap 'rm -rf "$s"' EXIT   # $t = the data dir under XDG_STATE_HOME=$s
-# stub pi: records stdin + args; fails, unless $t/ok exists (then it answers SKIP)
-mkdir -p "$t/bin"; printf '#!/bin/sh\ncat >"%s/stdin"; printf "%%s\\n" "$@" >"%s/args"; [ -f "%s/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1\n' "$t" "$t" "$t" >"$t/bin/pi"; chmod +x "$t/bin/pi"
+# stub pi (it runs inside explain.sh's bwrap box, where only sessions/ and the page dir keep writes): records stdin + args
+# in sessions/; with $t/page it writes a page with no kit marker to the given path; with $t/ok it answers SKIP; else it fails
+mkdir -p "$t/bin" "$t/sessions"; cat >"$t/bin/pi" <<EOF
+#!/bin/sh
+cat >"$t/sessions/stdin"; printf "%s\n" "\$@" >>"$t/sessions/calls"; printf "%s\n" "\$@" >"$t/sessions/args"
+if [ -f "$t/page" ]; then p=\$(sed -n 's/.*Write the page to \([^ ]*\.src\.html\).*/\1/p' "$t/sessions/stdin")
+  [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
+[ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
+EOF
+chmod +x "$t/bin/pi"; printf '#!/bin/sh\n' >"$t/bin/xdg-open"; chmod +x "$t/bin/xdg-open"   # no browser in a test
 fails=0; sid=s1
 # run <name> <prompt> <reply> [extra transcript line]  -> prints the entry count delta in logs/$sid.md
 run() {
@@ -31,20 +39,29 @@ run compact 'ask before auto-compact' "$long" "$cs" >/dev/null
 check "compact summary is not the prompt" "$(grep -c '^ask before auto-compact$' "$t/logs/$sid.md")" 1
 run compact2 'next ask after compact' "$long" "$cs" >/dev/null
 check "compact summary copied once" "$(grep -c '^## compact ' "$t/logs/$sid.md")" 1
-check "ctx starts at the compact"   "$(sed -n 2p "$t/stdin" | grep -c '^## compact ')" 1   # line 1 is <log>
-check "ctx drops pre-compact turns" "$(grep -c 'explain the hook flow' "$t/stdin")" 0
-check "contract replaces pi prompt" "$(grep -c -e "^--system-prompt$" -e "^--no-skills$" -e "^Your one job" "$t/args")" 3
-check "VE docs carry their path"    "$(grep -c "^<doc path=\"/" "$t/args")" 6
+check "ctx starts at the compact"   "$(sed -n 2p "$t/sessions/stdin" | grep -c '^## compact ')" 1   # line 1 is <log>
+check "ctx drops pre-compact turns" "$(grep -c 'explain the hook flow' "$t/sessions/stdin")" 0
+check "contract replaces pi prompt" "$(grep -c -e "^--system-prompt$" -e "^--no-skills$" -e "^Your one job" "$t/sessions/args")" 3
+check "VE docs carry their path"    "$(grep -c "^<doc path=\"/" "$t/sessions/args")" 6
 sid=s2; mkdir -p "$t/logs"; head -c 60000 /dev/zero | tr '\0' x >"$t/logs/s2.md"; run other 'a second session' "$long" >/dev/null
-check "no size cap"                 "$(( $(wc -c <"$t/stdin") > 60000 ))" 1
-check "sessions do not mix"         "$(grep -c 'next ask after compact' "$t/stdin")" 0
+check "no size cap"                 "$(( $(wc -c <"$t/sessions/stdin") > 60000 ))" 1
+check "sessions do not mix"         "$(grep -c 'next ask after compact' "$t/sessions/stdin")" 0
 sid=s3; touch "$t/ok"; run first 'first ask in s3' "$long" >/dev/null; run second 'second ask in s3' "$long" >/dev/null
-check "next run sends only new lines" "$(grep -c 'first ask in s3' "$t/stdin")$(grep -c 'second ask in s3' "$t/stdin")" 01
+check "next run sends only new lines" "$(grep -c 'first ask in s3' "$t/sessions/stdin")$(grep -c 'second ask in s3' "$t/sessions/stdin")" 01
 check "one journal per segment"     "$(ls "$t"/sessions/s3.*.jsonl | wc -l)" 1
 check "per-run view for status.sh"  "$(grep -l '"id":"turn-' "$t"/runs/turn-*-m3.jsonl | wc -l | awk '{print ($1 >= 2)}')" 1
 j3=$(ls "$t"/sessions/s3.*.jsonl); printf '{"type":"message","message":{"role":"assistant","usage":{"input":600000,"cacheRead":0,"output":0}}}\n' >>"$j3"
 run third 'third ask in s3' "$long" >/dev/null
-check "journal restarts past 512k"  "$(grep -c 'first ask in s3' "$t/stdin") $(ls "$t"/sessions/s3.*.jsonl.2* | wc -l)" "1 1"
+check "journal restarts past 512k"  "$(grep -c 'first ask in s3' "$t/sessions/stdin") $(ls "$t"/sessions/s3.*.jsonl.2* | wc -l)" "1 1"
+# tools and the repair round: a page with no kit marker goes back once, with edit, in the same journal
+sid=s4; rm -f "$t/ok" "$t/sessions/calls"; touch "$t/page"; run page 'draw a page' "$long" >/dev/null; rm -f "$t/page"
+check "first call writes only"      "$(grep -A1 -x -e --tools "$t/sessions/calls" | grep -v -x -e --tools -e -- | paste -sd' ')" "write write,edit"
+check "repair lists the problems"   "$(head -c 27 "$t/sessions/stdin")" "The script checked the page"
+# the box: a write outside sessions/ and the page dir does not survive (the stub appends to the models file)
+printf '#!/bin/sh\necho injected >>"%s/models"; echo SKIP\n' "$t" >"$t/bin/pi"; rm -f "$t/models"
+sid=s5; run boxed 'try to write outside' "$long" >/dev/null
+check "box drops writes outside"    "$([ -s "$t/models" ] && echo kept || echo dropped)" dropped
+printf '#!/bin/sh\ncat >"%s/sessions/stdin"; printf "%%s\\n" "$@" >"%s/sessions/args"; [ -f "%s/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1\n' "$t" "$t" "$t" >"$t/bin/pi"
 # comment line, blank line, end-of-line comment, and a last line with no newline
 printf '# comment\nm3 minimax/MiniMax-M3:off   # note\n\nqwen4 qwen-token-plan/qwen4-max-preview' >"$t/models"; rm -f "$t/ok"
 run models 'ask with a models file' "$long" >/dev/null

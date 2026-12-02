@@ -59,24 +59,24 @@ if [ -n "$cs" ] && ! grep -qxF "## compact $(jq -r .u <<<"$cs")" "$L" 2>/dev/nul
 end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mask <<<"$prompt")" "$(mask <<<"$reply")" | append)
 
 # Rules (contract.md) REPLACE pi's own coding-assistant prompt, whose "inspect files" role and pi-doc pointers made
-# explainers wander; --no-skills drops pi's skill list. VE docs follow, each labelled with its path so the model
-# can tell a preloaded doc from one it has not seen. All static, so the prefix stays cache-friendly.
-# Preloaded: the references every page may need (user's call, ~21:30; cached after a segment's first run).
-# Not preloaded: slides/video and plans/machines (the explainer never makes decks, plans, or walks code), and
-# diagrams.md (the hand-drawn SVG manual), read on demand since 23:30: M3 copied its SVG template on 30 of 30 pages.
-# Tools are read + write (read came back at ~04:20, unlimited by the user's call).
+# explainers wander; --no-skills drops pi's skill list. VE docs follow, each in <doc path=...>. All static, so the prefix
+# stays cache-friendly. Tools: write only (edit in the repair round); docs not preloaded (diagrams, slides, video,
+# plans, machines) are not needed for a turn page (HISTORY decision 24).
 sys=(--system-prompt "$(cat "$H/contract.md")" --no-skills)
 for doc in SKILL.md references/{style-guide,kit,motion,themes,extras}.md; do
   sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
-# The explainer writes only under /tmp, the data dir and the page dir: a model once rewrote repo docs it could not read
-# (M3, replay 2026-12-02), and the log is untrusted input. bwrap = bubblewrap; with none, writes are not confined.
-box=(bwrap --ro-bind / / --bind /tmp /tmp --bind "$D" "$D" --bind-try "$OUT" "$OUT" --bind-try "$HOME/.pi" "$HOME/.pi" --dev /dev --proc /proc --)
+# The explainer runs in bwrap (bubblewrap): only its journals (sessions/) and the page dir keep what it writes; the rest
+# of the data dir, ~/.pi and /tmp take writes in a throwaway layer (pi needs its lock files), so a line injected into
+# the models file, a runner or a pi extension never survives the run. A model once rewrote repo docs (M3, 2026-12-02).
+mkdir -p "$D/sessions" "$OUT" "$HOME/.pi"
+box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/sessions" "$D/sessions"
+  --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
 command -v bwrap >/dev/null || { box=(); echo "$(date -Is) ERROR bwrap missing: explainer writes are not confined" >>"$D/run.log"; }
 # Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
 sys+=(--append-system-prompt "Write the page in the same language as the log, even though these instructions are in English.")
 
 cd "$D" || exit 1   # fixed cwd: pi puts cwd in the system prompt
-mkdir -p runs
+mkdir -p runs "$OUT"
 # The explainer's context mirrors the parent's: one segment per session, from the session start or the parent's
 # latest compact summary, no size cap (user's call; the parent compacts before its window fills).
 c=$(grep -nE '^## compact [0-9a-f-]{36}$' "$L" | tail -1)   # "<line>:## compact <uuid>", empty before any compact
@@ -112,6 +112,10 @@ explain() {
       "$new" "$id" "$OUT/$page.src.html" "$page" \
     | "${box[@]}" "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
     [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"; fi   # on failure pos stays, so the next run resends these lines
+  # pi runs a level the provider hides as the next one up, silently (HISTORY mistake 13): log it, never trust the suffix
+  local want=${model##*:} got; [ "$want" = "$model" ] && want=
+  got=$(jq -r 'select(.type=="thinking_level_change") | .thinkingLevel' "$J" 2>/dev/null | tail -1)
+  [ -n "$want" ] && [ -n "$got" ] && [ "$want" != "$got" ] && echo "ERROR thinking $want ran as $got: $page"
   # first_cacheRead ≈ the whole previous request on step 1 means the cross-turn cache hit.
   tail -n +$((before + 1)) "$J" | jq -sc --arg id "$page" '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage]
     | {id: $id, steps: length, first_cacheRead: .[0].cacheRead, first_input: .[0].input,
