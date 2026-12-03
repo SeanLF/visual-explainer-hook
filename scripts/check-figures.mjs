@@ -110,6 +110,15 @@ assert.match(renderPage(brow(4, (i) => ["Cause", "Fix", "Cost", "Open"][i])).htm
 assert.match(renderPage(brow(4, () => "Same")).html, /<a href="#s1">A long claim number 1…<\/a>/);
 assert.doesNotMatch(renderPage(secs(3)).html, /<nav class="ve-toc"/);
 assert.equal((renderPage(secs(5).replace("<main>", '<nav class="mine"></nav><main>')).html.match(/<nav/g) || []).length, 1);
+// a % or a space in an id is encoded for the URL (kit.js decodes it), or the link throws or lands on the wrong id
+const enc = renderPage(page(Array.from({ length: 4 }, (_, i) => `<section id="${["cpu-95%", "a b", "x", "y"][i]}"><h2>S${i}</h2></section>`).join("")));
+assert.deepEqual(enc.errors, []);
+assert.match(enc.html, /<a href="#cpu-95%25">/);
+assert.match(enc.html, /<a href="#a%20b">/);
+// a section that already has an empty id="" has it filled, not a second id attribute appended (browsers keep the first)
+const emptyId = renderPage(page(`<section id=""><h2>One</h2></section>` + Array.from({ length: 3 }, (_, i) => `<section><h2>S${i}</h2></section>`).join(""))).html;
+assert.match(emptyId, /<section id="s1">/);
+assert.doesNotMatch(emptyId, /id="" id=/);
 
 // review 1 (qwen): a Z label sits in the first gap, not beside a box of a row it passes; two Z or row-gap arrows with no end in
 // common never share one gap line (the later one warns); BMP symbols count two cells; a shared max compares as a number;
