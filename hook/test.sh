@@ -8,7 +8,7 @@ s=$(mktemp -d); t=$s/visual-explainer-hook; mkdir -p "$t"; trap 'rm -rf "$s"' EX
 mkdir -p "$t/bin" "$t/sessions"; cat >"$t/bin/pi" <<EOF
 #!/bin/sh
 cat >"$t/sessions/stdin"; printf "%s\n" "\$@" >>"$t/sessions/calls"; printf "%s\n" "\$@" >"$t/sessions/args"
-if [ -f "$t/page" ]; then p=\$(sed -n 's/.*Write the page to \([^ ]*\.src\.html\).*/\1/p' "$t/sessions/stdin")
+if [ -f "$t/page" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1/p' "$t/sessions/stdin")
   [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
 [ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
 EOF
@@ -42,7 +42,7 @@ check "compact summary copied once" "$(grep -c '^## compact ' "$t/logs/$sid.md")
 check "ctx starts at the compact"   "$(sed -n 2p "$t/sessions/stdin" | grep -c '^## compact ')" 1   # line 1 is <log>
 check "ctx drops pre-compact turns" "$(grep -c 'explain the hook flow' "$t/sessions/stdin")" 0
 check "contract replaces pi prompt" "$(grep -c -e "^--system-prompt$" -e "^--no-skills$" -e "^Your one job" "$t/sessions/args")" 3
-check "VE docs carry their path"    "$(grep -c "^<doc path=\"/" "$t/sessions/args")" 6
+check "VE docs carry their path"    "$(grep -c "^<doc path=\"/" "$t/sessions/args")" 4
 sid=s2; mkdir -p "$t/logs"; head -c 60000 /dev/zero | tr '\0' x >"$t/logs/s2.md"; run other 'a second session' "$long" >/dev/null
 check "no size cap"                 "$(( $(wc -c <"$t/sessions/stdin") > 60000 ))" 1
 check "sessions do not mix"         "$(grep -c 'next ask after compact' "$t/sessions/stdin")" 0

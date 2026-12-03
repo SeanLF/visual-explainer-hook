@@ -60,12 +60,12 @@ end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mas
 
 # Rules (contract.md) REPLACE pi's own coding-assistant prompt, whose "inspect files" role and pi-doc pointers made
 # explainers wander; --no-skills drops pi's skill list. VE docs follow, each in <doc path=...>. All static, so the prefix
-# stays cache-friendly. Tools: write only (edit in the repair round); docs not preloaded (diagrams, slides, video,
-# plans, machines) are not needed for a turn page (HISTORY decision 24).
+# stays cache-friendly. Tools: write only (edit in the repair round); a doc is preloaded only if it helps write one page
+# with the kit, so diagrams, slides, video, plans, machines, themes and extras are out (HISTORY decisions 24, 26).
 # pi profile: the hook's own agent dir (models.json fetches keys from creds per request) and no extensions, so nothing
 # the user adds to ~/.pi/agent (packages, extensions, settings) reaches the explainer (HISTORY decision 25).
 sys=(--agent-dir "$D/pi-agent" --no-extensions --system-prompt "$(cat "$H/contract.md")" --no-skills)
-for doc in SKILL.md references/{style-guide,kit,motion,themes,extras}.md; do
+for doc in SKILL.md references/{style-guide,kit,motion}.md; do
   sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
 # The explainer runs in bwrap (bubblewrap): only its journals (sessions/) and the page dir keep what it writes; the rest
 # of the data dir, ~/.pi and /tmp take writes in a throwaway layer (pi needs its lock files), so a line injected into
@@ -108,10 +108,10 @@ explain() {
   printf '{"type":"session","version":3,"id":"%s","timestamp":"%s","cwd":"%s"}\n' "$page" "$(date -u +%FT%T.000Z)" "$D" >"$view"
   # '→ page:' lines are left out: the journal already holds those pages as the explainer's own replies.
   [ "$end" -gt "$pos" ] && new=$(sed -n "$((pos + 1)),${end}p" "$L" | grep -v '^→ page:')
-  # The varying part (entry id, page path) goes LAST, after the log lines.
+  # The varying part (entry id, page path) goes LAST, after the log lines. What to do with them is in contract.md.
   # The format below is single-quoted: an apostrophe in its text breaks the live hook.
-  if res=$(printf '<log>\n%s\n</log>\n\nExplain only the log entry headed "## %s"; other entries are background. Write the page to %s\nFinal reply, one line: %s.html | the <h1> text of the page. Or SKIP.\n' \
-      "$new" "$id" "$OUT/$page.src.html" "$page" \
+  if res=$(printf '<log>\n%s\n</log>\n\nEntry: ## %s\nPage source: %s\n' \
+      "$new" "$id" "$OUT/$page.src.html" \
     | "${box[@]}" "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
     [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"; fi   # on failure pos stays, so the next run resends these lines
   # pi runs a level the provider hides as the next one up, silently (HISTORY mistake 13): log it, never trust the suffix
@@ -147,7 +147,8 @@ explain() {
   { head -1 "$view"; head -"$before" "$J" | grep -m2 -E '"type":"(model_change|thinking_level_change)"'
     tail -n +$((before + 1)) "$J"; } >"$view.tmp" && mv "$view.tmp" "$view"
   echo "$(date -Is) $page ${res:-<no reply>}"
-  [ "$res" != SKIP ] && [ -f "$OUT/$page.html" ] && printf '→ page: %s\n' "$res" | append >/dev/null
+  # The script names the page (its id and the page's first <h1>), so the reply's wording never decides what is counted.
+  [ -f "$OUT/$page.html" ] && printf '→ page: %s.html | %s\n' "$page" "$(grep -o '<h1[^>]*>[^<]*' "$OUT/$page.src.html" | head -1 | sed 's/<h1[^>]*>//')" | append >/dev/null
 }
 
 # Models to run: $D/models, one `<tag> <model> [runner...]` per line, # comments (README "Models").

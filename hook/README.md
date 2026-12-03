@@ -26,7 +26,7 @@ main turn ends
          4. mask key-like strings → append "## turn-<ts>-<pid>" entry to logs/<session_id>.md (flock on .lock)
          5. for each model line, in parallel, under a flock on the segment's journal:
               pi -p --model <m> --tools write --no-context-files --agent-dir pi-agent --no-extensions --session sessions/<sid>.<start|compact uuid>-<tag>.jsonl \
-                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 6 (VE SKILL.md + style-guide, kit, motion, themes, extras)                 < "<log>log lines since the last run</log>" + "Explain ONLY entry ## <id>. Page source path: …" + "Figures: …" + "Final reply: …"
+                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 4 (VE SKILL.md + style-guide, kit, motion)                 < "<log>log lines since the last run</log>" + "Entry: ## <id>" + "Page source: …"
                  (a NEW user message appended to the same journal; .pos records the last log line sent)
               → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
               → the script renders: node kit/render.mjs <src>, whose visual check (headless Chromium) flags overlapping, overflowing, or tiny labels (at 1280px only: VISUAL_EXPLAINER_WIDTHS=1280)
