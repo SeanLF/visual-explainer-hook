@@ -45,7 +45,7 @@ Branches: `main` = ours (upstream + our stack, the fork's default branch) and th
 
 The figure row above was offered as **PR #137 and merged narrower**: `<ve-flow>` for plain box-and-arrow flows only (`a148a62`). The maintainer kept hand-drawn SVG the default where `<ve-flow>` can't draw ("stronger models do well there", 2026-11-25) and left `references/diagrams.md` unchanged, so the auto-layout-first wording stays downstream.
 
-**Offered upstream on 2026-12-02**, each branched from `upstream/main`: #150 `<ve-bars>` columns, negative values and cell widths; #151 a stray closing tag; #152 the word-break rule; #153 arrow labels and band names after every arrow; #154 arrow routing (stacked on #153); #155 box and gap sizing (stacked on #154; replaces #147 and #149). The section nav and the figure-first docs stay ours.
+**Offered upstream on 2026-12-02**, each branched from `upstream/main`: #150 `<ve-bars>` columns, negative values and cell widths; #151 a stray closing tag; #152 the word-break rule; #153 arrow labels and band names after every arrow; #154 arrow routing (stacked on #153); #155 box and gap sizing (stacked on #154; replaces #147 and #149). The section nav and the figure-first docs stay ours. **Offered 2026-12-04:** #156 the section nav the render writes (the `render.mjs` row above), branched from `upstream/main` and independent of that stack; its version has its own `cells` helper and adds the opt-out to `kit.md` ("write your own `<nav>`").
 
 When an upstream PR candidate lands upstream, drop our line during the rebase and remove its row here.
 
