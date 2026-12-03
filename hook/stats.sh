@@ -28,11 +28,15 @@ for j in "$D"/runs/turn-*.jsonl; do
            elif ($m | length) == 0 or ($m[-1].stopReason // "") == "toolUse" then "running"
            elif $reply == "SKIP" then "skip" else "fail" end)}' "$j"
 done | jq -rs 'def avg(f): if length > 0 then (map(f)|add/length*10|round/10) else "-" end;
-  ["model","runs","page","skip","fail","repaired","kit","under","x","nowrite","page_avg_s","page_min_s","page_max_s","steps_avg","reads_avg","running"],
+  ["model","runs","page","skip","fail","repaired","kit","under","x","nowrite","other","page_avg_s","page_min_s","page_max_s","steps_avg","reads_avg","running"],
   (group_by(.tag)[] | . as $all | map(select(.r != "running")) as $d | [$d[] | select(.r=="page")] as $p
    | [$all[0].tag, ($d|length), ($p|length), ([$d[]|select(.r=="skip")]|length), ([$d[]|select(.r=="fail")]|length),
       ([$d[]|select(.repaired)]|length), ($d|map(.cause.kit // 0)|add // 0), ($d|map(.cause.under // 0)|add // 0),
-      ($d|map(.cause.x // 0)|add // 0), ($d|map(.cause.nowrite // 0)|add // 0), ($p|avg(.sec)|if type=="number" then round else . end),
+      ($d|map(.cause.x // 0)|add // 0), ($d|map(.cause.nowrite // 0)|add // 0),
+      # repaired messages no cause pattern matched (older repair wording), so nothing hides
+      (([$d[]|select(.repaired)]|length) - ($d|map(.cause.kit // 0)|add // 0) - ($d|map(.cause.under // 0)|add // 0)
+        - ($d|map(.cause.x // 0)|add // 0) - ($d|map(.cause.nowrite // 0)|add // 0)),
+      ($p|avg(.sec)|if type=="number" then round else . end),
       ($p|map(.sec)|min // "-"), ($p|map(.sec)|max // "-"),
       ($d|avg(.steps)), ($d|avg(.reads)), (($all|length) - ($d|length))])
   | @tsv' | column -t
