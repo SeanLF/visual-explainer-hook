@@ -62,7 +62,9 @@ end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mas
 # explainers wander; --no-skills drops pi's skill list. VE docs follow, each in <doc path=...>. All static, so the prefix
 # stays cache-friendly. Tools: write only (edit in the repair round); docs not preloaded (diagrams, slides, video,
 # plans, machines) are not needed for a turn page (HISTORY decision 24).
-sys=(--system-prompt "$(cat "$H/contract.md")" --no-skills)
+# pi profile: the hook's own agent dir (models.json fetches keys from creds per request) and no extensions, so nothing
+# the user adds to ~/.pi/agent (packages, extensions, settings) reaches the explainer (HISTORY decision 25).
+sys=(--agent-dir "$D/pi-agent" --no-extensions --system-prompt "$(cat "$H/contract.md")" --no-skills)
 for doc in SKILL.md references/{style-guide,kit,motion,themes,extras}.md; do
   sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
 # The explainer runs in bwrap (bubblewrap): only its journals (sessions/) and the page dir keep what it writes; the rest
@@ -149,15 +151,15 @@ explain() {
 }
 
 # Models to run: $D/models, one `<tag> <model> [runner...]` per line, # comments (README "Models").
-# No file = the A/B winner (HISTORY decision 1): m3, key from creds, thinking off (it drove M3's slowness).
+# No file = the A/B winner (HISTORY decision 1): m3, thinking off (it drove M3's slowness).
 if [ -f "$D/models" ]; then
-  # shortcut: runner is split on spaces (no quoting), enough for `creds run ai --`
+  # shortcut: runner is split on spaces (no quoting), enough for a script path such as hook/agy.sh
   while read -r tag model runner || [ -n "$tag" ]; do   # || : keep a last line that has no newline
     runner=${runner%%#*}   # an end-of-line comment is not part of the runner
     [[ -z $tag || $tag == \#* ]] || explain "$tag" "$model" $runner </dev/null &
   done <"$D/models"
 else
-  explain m3 minimax/MiniMax-M3:off creds run ai -- &
+  explain m3 minimax/MiniMax-M3:off &
 fi
 wait
 exit 0

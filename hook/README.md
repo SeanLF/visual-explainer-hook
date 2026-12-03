@@ -25,7 +25,7 @@ main turn ends
          3. if the transcript has a new compact summary, append it once as "## compact <uuid>" (this starts a new segment)
          4. mask key-like strings → append "## turn-<ts>-<pid>" entry to logs/<session_id>.md (flock on .lock)
          5. for each model line, in parallel, under a flock on the segment's journal:
-              pi -p --model <m> --tools write --no-context-files --session sessions/<sid>.<start|compact uuid>-<tag>.jsonl \
+              pi -p --model <m> --tools write --no-context-files --agent-dir pi-agent --no-extensions --session sessions/<sid>.<start|compact uuid>-<tag>.jsonl \
                  --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 6 (VE SKILL.md + style-guide, kit, motion, themes, extras)                 < "<log>log lines since the last run</log>" + "Explain ONLY entry ## <id>. Page source path: …" + "Figures: …" + "Final reply: …"
                  (a NEW user message appended to the same journal; .pos records the last log line sent)
               → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
@@ -57,6 +57,7 @@ main turn ends
 | data `run.log`, `usage.log` | One result line per run with render output; one usage JSON line per run. |
 | data `in.XXXXXX` | Hook stdin while a run is in flight; a leftover file means a run is still going or crashed. |
 | data `models` | The lineup (below). |
+| data `pi-agent/` | The explainer's pi profile (`--agent-dir`): `models.json` (providers; keys fetched by `creds`; DeepSeek off → none) and `settings.json`. Nothing in `~/.pi/agent` reaches the explainer. |
 | `$VISUAL_EXPLAINER_OUTPUT_DIR/turn-*-<tag>.html` | Output pages. |
 
 ## Models (`models` in the data dir)
@@ -64,7 +65,7 @@ main turn ends
 One `<tag> <model>:<effort> [runner...]` per line, `#` for comments; retired models stay as comments with their numbers. All lines run in parallel and `stats.sh` compares them by tag. No file = `m3` alone.
 
 - A new model or effort gets a new tag, `<model>-<effort letter>` (`ds4.1f-l`, `g3.8f-m`), because each tag keeps its own journal and cache.
-- MiniMax runs on the user's subscription through the runner `creds run ai --`, never through OpenRouter; the other providers use pi's own login and config.
+- Every line runs in the hook's own pi profile, `pi-agent/` in the data dir (HISTORY decision 25): its `models.json` fetches each key from `creds` on every request (MiniMax on the user's subscription, never through OpenRouter), so a pi line needs no runner.
 - One run at a time per journal: a slow model's next turn waits for its previous run, so its pages lag behind.
 - Speed comes from thinking volume, not model size: thinking off made `m3` usable (first A/B test, 2026-11-14; HISTORY decision 1).
 
@@ -82,7 +83,7 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 ## Mechanics that matter
 
 - **Append-only journal per session segment** (HISTORY decision 5): each run appends only the new log lines as a new user message, so the previous request is a prefix of the next one and the provider's prefix cache hits. The varying text (entry id, page path) goes last.
-- **pi gotchas:** a journal needs a session header to open; cwd goes into the system prompt, so the hook runs from the data dir; `--no-context-files` keeps any CLAUDE.md/AGENTS.md out; pi has no inter-process lock, so runs are serialized by flock; a changed system prompt is only patched into a live journal (HISTORY mistake 4).
+- **pi gotchas:** a journal needs a session header to open; cwd goes into the system prompt, so the hook runs from the data dir; `--no-context-files` keeps any CLAUDE.md/AGENTS.md out; pi has no inter-process lock, so runs are serialized by flock; a changed system prompt is only patched into a live journal (HISTORY mistake 4); `--agent-dir pi-agent` plus `--no-extensions` keep the user's `~/.pi/agent` out (a package there once put its rules into the explainer's system prompt), and both are needed: pi's built-in extensions ship in the binary, not in the profile.
 - **Take the reply from `last_assistant_message`,** never from the transcript, which can still hold the previous turn at Stop time.
 - **Tools `write` (plus `edit` in the repair round), never `read` or bash, inside bwrap:** the log is untrusted input, so the explainer cannot run or read anything, and its writes last only in its journals (`sessions/`) and the page dir: the rest of the data dir, `~/.pi` and `/tmp` take them in a throwaway layer, so nothing it writes there (the models file, a runner, a pi extension) runs later (a missing bwrap logs `ERROR` and runs unconfined); everything it needs is in its system prompt and journal; the script renders.
 - **Masking** is regex only (sk-, gh tokens, xox, AKIA, AIza, 40+ char base64/hex): a shortcut; upgrade to gitleaks if turns carry secrets.
