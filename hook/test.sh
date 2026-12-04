@@ -49,7 +49,7 @@ check "sessions do not mix"         "$(grep -c 'next ask after compact' "$t/sess
 sid=s3; touch "$t/ok"; run first 'first ask in s3' "$long" >/dev/null; run second 'second ask in s3' "$long" >/dev/null
 check "next run sends only new lines" "$(grep -c 'first ask in s3' "$t/sessions/stdin")$(grep -c 'second ask in s3' "$t/sessions/stdin")" 01
 check "one journal per segment"     "$(ls "$t"/sessions/s3.*.jsonl | wc -l)" 1
-check "per-run view for status.sh"  "$(grep -l '"id":"turn-' "$t"/runs/turn-*-m3.jsonl | wc -l | awk '{print ($1 >= 2)}')" 1
+check "per-run view for status.sh"  "$(grep -l '"id":"turn-' "$t"/runs/turn-*-ds4.1f-off.jsonl | wc -l | awk '{print ($1 >= 2)}')" 1
 j3=$(ls "$t"/sessions/s3.*.jsonl); printf '{"type":"message","message":{"role":"assistant","usage":{"input":600000,"cacheRead":0,"output":0}}}\n' >>"$j3"
 run third 'third ask in s3' "$long" >/dev/null
 check "journal restarts past 512k"  "$(grep -c 'first ask in s3' "$t/sessions/stdin") $(ls "$t"/sessions/s3.*.jsonl.2* | wc -l)" "1 1"
@@ -63,7 +63,7 @@ sid=s5; run boxed 'try to write outside' "$long" >/dev/null
 check "box drops writes outside"    "$([ -s "$t/models" ] && echo kept || echo dropped)" dropped
 printf '#!/bin/sh\ncat >"%s/sessions/stdin"; printf "%%s\\n" "$@" >"%s/sessions/args"; [ -f "%s/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1\n' "$t" "$t" "$t" >"$t/bin/pi"
 # comment line, blank line, end-of-line comment, and a last line with no newline
-printf '# comment\nm3 minimax/MiniMax-M3:off   # note\n\nqwen4 qwen-token-plan/qwen4-max-preview' >"$t/models"; rm -f "$t/ok"
+printf '# comment\nm4-l minimax/MiniMax-M4:low   # note\n\nqwen4 qwen-token-plan/qwen4-max-preview' >"$t/models"; rm -f "$t/ok"
 run models 'ask with a models file' "$long" >/dev/null
 check "models file runs each line"  "$(grep -c 'Error: stub pi failed' "$t/out")" 2
 check "end-of-line comment ignored" "$(grep -c 'not found' "$t/out")" 0

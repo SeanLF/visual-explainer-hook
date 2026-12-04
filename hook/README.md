@@ -57,12 +57,12 @@ main turn ends
 | data `run.log`, `usage.log` | One result line per run with render output; one usage JSON line per run. |
 | data `in.XXXXXX` | Hook stdin while a run is in flight; a leftover file means a run is still going or crashed. |
 | data `models` | The lineup (below). |
-| data `pi-agent/` | The explainer's pi profile (`--agent-dir`): `models.json` (providers; keys fetched by `creds`; DeepSeek off → none) and `settings.json`. Nothing in `~/.pi/agent` reaches the explainer. |
+| data `pi-agent/` | The explainer's pi profile (`--agent-dir`): `models.json` (providers; keys fetched by `creds`; DeepSeek off → none), `settings.json`, and `models-store.json`, a symlink to the main pi catalog so new models appear. Nothing else in `~/.pi/agent` reaches the explainer. |
 | `$VISUAL_EXPLAINER_OUTPUT_DIR/turn-*-<tag>.html` | Output pages. |
 
 ## Models (`models` in the data dir)
 
-One `<tag> <model>:<effort> [runner...]` per line, `#` for comments; retired models stay as comments with their numbers. All lines run in parallel and `stats.sh` compares them by tag. No file = `m3` alone.
+One `<tag> <model>:<effort> [runner...]` per line, `#` for comments; retired models stay as comments with their numbers. All lines run in parallel and `stats.sh` compares them by tag. No file = `ds4.1f-off` alone.
 
 - A new model or effort gets a new tag, `<model>-<effort letter>` (`ds4.1f-l`, `g3.8f-m`), because each tag keeps its own journal and cache.
 - Every line runs in the hook's own pi profile, `pi-agent/` in the data dir (HISTORY decision 25): its `models.json` fetches each key from `creds` on every request (MiniMax on the user's subscription, never through OpenRouter), so a pi line needs no runner.

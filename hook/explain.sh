@@ -152,7 +152,7 @@ explain() {
 }
 
 # Models to run: $D/models, one `<tag> <model> [runner...]` per line, # comments (README "Models").
-# No file = the A/B winner (HISTORY decision 1): m3, thinking off (it drove M3's slowness).
+# No file = ds4.1f-off (user's call, 2026-12-04): DeepSeek with thinking really off (pi-agent maps off to none, HISTORY mistake 13).
 if [ -f "$D/models" ]; then
   # shortcut: runner is split on spaces (no quoting), enough for a script path such as hook/agy.sh
   while read -r tag model runner || [ -n "$tag" ]; do   # || : keep a last line that has no newline
@@ -160,7 +160,7 @@ if [ -f "$D/models" ]; then
     [[ -z $tag || $tag == \#* ]] || explain "$tag" "$model" $runner </dev/null &
   done <"$D/models"
 else
-  explain m3 minimax/MiniMax-M3:off &
+  explain ds4.1f-off qwen-token-plan/deepseek-v4.1-flash-1017:off &
 fi
 wait
 exit 0
