@@ -98,7 +98,7 @@ explain() {
   # cap start over from the log alone (pages dropped). Costs one cache miss; editing history instead would break it.
   if [ -s "$J" ] && [ "$(jq -s '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage
       | .input + .cacheRead + .output] | last // 0' "$J" 2>/dev/null || echo 0)" -gt 512000 ]; then
-    mv "$J" "$J.$(date +%Y%m%d-%H%M%S)"; : >"$J.pos"; fi
+    rm -f "$J"; : >"$J.pos"; fi   # nothing reads an old journal; runs/ keeps each run's lines
   # pi needs a session header to open the file (MiniMax is not sent its id).
   [ -s "$J" ] || printf '{"type":"session","version":3,"id":"00000000-0000-7000-8000-0000000e0e0e","timestamp":"%s","cwd":"%s"}\n' \
     "$(date -u +%FT%T.000Z)" "$D" >"$J"

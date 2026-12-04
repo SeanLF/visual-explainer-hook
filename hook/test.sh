@@ -52,7 +52,7 @@ check "one journal per segment"     "$(ls "$t"/sessions/s3.*.jsonl | wc -l)" 1
 check "per-run view for status.sh"  "$(grep -l '"id":"turn-' "$t"/runs/turn-*-ds4.1f-off.jsonl | wc -l | awk '{print ($1 >= 2)}')" 1
 j3=$(ls "$t"/sessions/s3.*.jsonl); printf '{"type":"message","message":{"role":"assistant","usage":{"input":600000,"cacheRead":0,"output":0}}}\n' >>"$j3"
 run third 'third ask in s3' "$long" >/dev/null
-check "journal restarts past 512k"  "$(grep -c 'first ask in s3' "$t/sessions/stdin") $(ls "$t"/sessions/s3.*.jsonl.2* | wc -l)" "1 1"
+check "journal restarts past 512k"  "$(grep -c 'first ask in s3' "$t/sessions/stdin") $(ls "$t"/sessions/s3.* | wc -l)" "1 2"   # resent from the log; only the journal and its .pos
 # tools and the repair round: a page with no kit marker goes back once, with edit, in the same journal
 sid=s4; rm -f "$t/ok" "$t/sessions/calls"; touch "$t/page"; run page 'draw a page' "$long" >/dev/null; rm -f "$t/page"
 check "first call writes only"      "$(grep -A1 -x -e --tools "$t/sessions/calls" | grep -v -x -e --tools -e -- | paste -sd' ')" "write write,edit"
