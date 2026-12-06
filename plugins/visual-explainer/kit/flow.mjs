@@ -5,15 +5,12 @@
 //   page                pages: an arrow with data-s also gets a replay token, and the drawing keeps its labels between 12 px and 1.3× as rendered
 //   root, models        a <script type="text/plain" model> child is walked from root's code (models: false refuses it; references/machines.md)
 // A <ve-region> holds the <ve-node>s of one part of the model's state and draws as a dashed boundary around them.
-import { esc, hasClass, kids, textOf } from "./html.mjs";
+import { cells, esc, hasClass, kids, textOf } from "./html.mjs";
 import { drawAuto, drawModel } from "./machine.mjs";
 
-const GY0 = 56, PAD = 16, TCH = 124 / 14, SCH = 8.72; // per cell: a 17-unit title and a 14-unit mono sub line (Geist Mono, measured 0.623 em)
+const GY0 = 56, PAD = 16, TCH = 124 / 14, CH = 8.72; // per cell: a 17-unit title, and 14-unit mono text: a sub line or an arrow label (Geist Mono, measured 0.623 em)
 const RX = 14, RT = 30; // a region's padding beside and below its nodes, and above them, where its label sits; two regions in adjacent rows keep GY − RX − RT apart
-const CH = 8.72; // one mono character of a 14-unit label (Geist Mono, measured 0.623 em)
 const inPair = (s, i) => /[\uDC00-\uDFFF]/.test(s[i] ?? ""); // a cut at i would split an emoji (a UTF-16 surrogate pair)
-// box text never wraps: a title (17 px) fits about 14 characters, a sub line (14 px mono) about 16; a wide character takes two
-export const cells = (s) => s.length + (s.match(/[\u2190-\u21FF\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]/g)?.length ?? 0);
 export const ifAttrs = (k, cls = "") => `${k.attrs["data-if"] ? ` data-if="${esc(k.attrs["data-if"])}"` : ""}${cls || k.ifOff ? ` class="${cls}${k.ifOff ? `${cls ? " " : ""}is-if-off` : ""}"` : ""}`;
 const flags = (k, base) => [base, ...["key", "new", "gone", "hot", "async", "breaks", "may-break", "bug-path"].filter((f) => f in k.attrs).map((f) => `is-${f}`)].join(" ");
 
@@ -45,11 +42,11 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     }
     return out.map((l) => l.trim()).filter(Boolean);
   };
-  const fits = (w) => nodeKs.every((k) => split(titleOf(k), w).every((l) => cells(l) * TCH <= w - 24) && subsOf(k).every((s) => split(s, w, SCH).every((l) => cells(l) * SCH <= w - 16)));
+  const fits = (w) => nodeKs.every((k) => split(titleOf(k), w).every((l) => cells(l) * TCH <= w - 24) && subsOf(k).every((s) => split(s, w, CH).every((l) => cells(l) * CH <= w - 16)));
   let W = 140; while (page && W < 220 && !fits(W)) W += 4;
   // a second title line adds 20 units, a second sub line 18
-  const H = page ? 64 + Math.max(0, ...nodeKs.map((k) => (split(titleOf(k), W).length - 1) * 20 + Math.max(0, ...subsOf(k).map((s) => split(s, W, SCH).length - 1)) * 18)) : 64;
-  const colOf = new Map(nodeKs.map((k) => [k.attrs.id, (k.attrs.at || "").trim().split(/[\s,]+/)[0]]));
+  const H = page ? 64 + Math.max(0, ...nodeKs.map((k) => (split(titleOf(k), W).length - 1) * 20 + Math.max(0, ...subsOf(k).map((s) => split(s, W, CH).length - 1)) * 18)) : 64;
+  const colOf = new Map(nodeKs.map((k) => [k.attrs.id, Number((k.attrs.at || "").trim().split(/[\s,]+/)[0])]));
   // an arrow label is one line per "\n" (stacked arrows), and a line wider than 200 units wraps once, like a box title
   const labelLines = (s) => (page ? s.split("\n") : [s]).flatMap((x) => (page && cells(x) * CH > 200 ? split(x, 216, CH, true) : [x])), labelW = (s) => Math.max(...labelLines(s).map((x) => cells(x) * CH));
   const boxes = new Map(), edges = [], scripts = [], regions = new Map(), before = errors.length;
@@ -110,7 +107,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   // the gap holds the widest label of an arrow across it, and a label beside a vertical arrow (8 right of the line, 16 clear of the next column)
   const need = Math.max(0, ...edges.filter((e) => e.attrs.label).map((e) => (colOf.get(e.attrs.from) !== colOf.get(e.attrs.to) ? labelW(e.attrs.label) + 16 : labelW(e.attrs.label) + 24 - W / 2)));
   // the gap may grow past 200 while the columns still fit the figure column (984 px at labels shrunk to 12/14)
-  const ncol = Math.max(1, ...[...colOf.values()].map(Number).filter(Boolean)), room = ncol > 1 ? (984 * 14 / 12 - 2 * PAD - ncol * W) / (ncol - 1) : 200;
+  const ncol = Math.max(1, ...[...colOf.values()].filter(Boolean)), room = ncol > 1 ? (984 * 14 / 12 - 2 * PAD - ncol * W) / (ncol - 1) : 200;
   const GX = page ? Math.max(124, Math.min(Math.max(200, room), Math.ceil(need))) : 84;
   for (const b of boxes.values()) Object.assign(b, { x: PAD + b.c * (W + GX), y: PAD + b.r * (H + GY) });
   // the box (other than its ends) that a path of [x1, y1, x2, y2] segments runs under, if any
@@ -219,18 +216,16 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     if (k.attrs.sub) subs.unshift({ attrs: {}, children: [{ text: esc(k.attrs.sub) }] });
     const title = k.children.filter((c) => c.name !== "small").map(textOf).join("").trim();
     const lines = page ? split(titleOf(k), W) : [title];
-    if (!page) { for (const [t, max] of [[title, 14], ...subs.map((s) => [textOf(s).trim(), 16])].map(([t, max]) => [t.replace(/[ \t\n\r]+/g, " "), max]))
-      if (cells(t) > max) warnings.push(`${where(k)}: "${t}" is ${cells(t)} characters wide; a box ${max === 14 ? "title" : "sub line"} fits about ${max}, so shorten it and put a long name or path in the prose`); }
-    else for (const [t, ch] of [...lines.map((l) => [l, TCH]), ...subs.flatMap((s) => split(textOf(s).trim(), W, SCH)).map((l) => [l, SCH])])
-      if (cells(t) * ch > (W - 16) * 1.25) warnings.push(`${where(k)}: "${t}" is wider than the widest box (220 units); shorten it and put a long name or path in the prose`);
-    const subLines = (s) => (page ? split(textOf(s).trim(), W, SCH) : [textOf(s).trim()]), sl = Math.max(1, ...subs.map((s) => subLines(s).length));
+    if (!page) for (const [t, max] of [[title, 14], ...subs.map((s) => [textOf(s).trim(), 16])].map(([t, max]) => [t.replace(/[ \t\n\r]+/g, " "), max]))
+      if (cells(t) > max) warnings.push(`${where(k)}: "${t}" is ${cells(t)} characters wide; a box ${max === 14 ? "title" : "sub line"} fits about ${max}, so shorten it and put a long name or path in the prose`);
+    const subLines = (s) => (page ? split(textOf(s).trim(), W, CH) : [textOf(s).trim()]), sl = Math.max(1, ...subs.map((s) => subLines(s).length));
     if (page) for (const [t, n] of [[titleOf(k), lines.length], ...subs.map((s) => [textOf(s).trim(), subLines(s).length])])
       if (n > 2) warnings.push(`${where(k)}: "${t}" takes ${n} lines in its box; shorten it and put a long name or path in the prose`);
     const ty = H / 2 - ((lines.length - 1) * 19 + (subs.length ? 21 + (sl - 1) * 17 : 0)) / 2 + (subs.length ? 3.5 : 0) + (db ? 6 : 0);
     const shape = db ? `<path class="sh" d="M0 8V${H - 8}A${W / 2} 8 0 0 0 ${W} ${H - 8}V8"/><ellipse class="sh lid" cx="${W / 2}" cy="8" rx="${W / 2}" ry="8"/>` : `<rect class="sh" width="${W}" height="${H}" rx="6"/>`;
     // <small data-if="…"> lets one box show a different line under each answer
-    const subSvg = subs.flatMap((s) => subLines(s).map((t, j) => `<text${ifAttrs(s, hasClass(s, "is-if-off") ? "sub is-if-off" : "sub")} x="${W / 2}" y="${ty + 19 * (lines.length - 1) + 21 + 17 * j}"${page && cells(t) * SCH > W - 16 && cells(t) * SCH <= (W - 16) * 1.25 ? ` textLength="${W - 16}" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(t)}</text>`)).join("");
-    nodeSvg.push(`<g${ifAttrs(k, flags(k, "ve-n"))}${ref(k)} transform="translate(${x} ${y})">${shape}${lines.map((l, i) => `<text x="${W / 2}" y="${ty + 19 * i}"${page && cells(l) * TCH > W - 16 ? ` textLength="${W - 16}" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(l)}</text>`).join("")}${subSvg}</g>`);
+    const subSvg = subs.flatMap((s) => subLines(s).map((t, j) => `<text${ifAttrs(s, hasClass(s, "is-if-off") ? "sub is-if-off" : "sub")} x="${W / 2}" y="${ty + 19 * (lines.length - 1) + 21 + 17 * j}">${esc(t)}</text>`)).join("");
+    nodeSvg.push(`<g${ifAttrs(k, flags(k, "ve-n"))}${ref(k)} transform="translate(${x} ${y})">${shape}${lines.map((l, i) => `<text x="${W / 2}" y="${ty + 19 * i}">${esc(l)}</text>`).join("")}${subSvg}</g>`);
     callouts.push(callout(k, x, y));
   }
   const x0 = Math.floor(lo), w = Math.ceil(hi) - x0;

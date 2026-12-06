@@ -7,8 +7,8 @@ import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from
 import { spawn } from "node:child_process";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { decode, esc, find, hasClass, inner, kids, parseHtml, serialize, textOf, words } from "./html.mjs";
-import { cells, expandFlow } from "./flow.mjs";
+import { cells, decode, esc, find, hasClass, inner, kids, parseHtml, serialize, textOf, words } from "./html.mjs";
+import { expandFlow } from "./flow.mjs";
 import { plural } from "./machine.mjs";
 import { expandAsk } from "./ask.mjs";
 import { TAGS } from "./tags.mjs";
@@ -179,6 +179,7 @@ export function renderPage(source, { sendBack = false, root = process.cwd(), mod
   const secs = allSecs.filter((s) => !nested.has(s)).map((s) => [s, h2Of(s)]).filter(([, h]) => h);
   if (secs.length >= 4) {
     const taken = new Set(find(doc, (n) => n.attrs?.id).map((n) => n.attrs.id));
+    // one nav link holds about 28 cells of a mono label
     const short = (t) => { if (cells(t) <= 28) return t; let s = ""; for (const c of t) { if (cells(s + c) > 26) break; s += c; } const w = s.replace(/\s+\S*$/, ""); return `${cells(w) >= 13 ? w : s}…`; };
     // a link reads the section's eyebrow (the .ve-label just before its h2) when every section has a distinct one of 20 cells or less
     const eyebrow = ([s, h]) => { const p = s.children.includes(h) ? s : find(s, (n) => n.children?.includes(h))[0], ks = p ? kids(p) : []; const l = ks.slice(0, ks.indexOf(h)).findLast((k) => hasClass(k, "ve-label")); return l && textOf(l).trim().replace(/\s+/g, " "); };

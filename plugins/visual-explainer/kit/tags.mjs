@@ -2,8 +2,7 @@
 //   <ve-bars unit="ms" max="9" label="…"><ve-bar value="1" hot>hit</ve-bar>…</ve-bars>   rows in the order written
 //   <ve-waffle value="94" note="6 misses" label="…"></ve-waffle>                           100 cells, the first N on
 //   <ve-stack unit="k" label="…"><ve-bar value="3.5">SKILL.md</ve-bar>…</ve-stack>        one bar split in proportion
-import { esc, kids, textOf } from "./html.mjs";
-import { cells } from "./flow.mjs";
+import { cells, esc, kids, textOf } from "./html.mjs";
 
 const CH = 8; // a mono character at 13–14 units, rounded up, for sizing label columns
 
@@ -27,8 +26,8 @@ function values(n, { errors, warnings, where }, signed = false) {
 function bars(n, ctx) {
   const rows = values(n, ctx, true), unit = n.attrs.unit || "";
   // charts with the same max share one scale; a negative value draws left of a zero line, on the same scale
-  const group = n.attrs.max === undefined ? rows.map((r) => r.value) : (ctx.tags ?? [n]).filter((t) => t.name === "ve-bars" && Number(t.attrs.max) === Number(n.attrs.max))
-    .flatMap((t) => kids(t).filter((k) => k.name === "ve-bar").map((k) => Number((k.attrs.value ?? "").trim())).filter(Number.isFinite));
+  const shared = n.attrs.max !== undefined, peers = shared ? (ctx.tags ?? [n]).filter((t) => t.name === "ve-bars" && Number(t.attrs.max) === Number(n.attrs.max)) : [];
+  const group = shared ? peers.flatMap((t) => kids(t).filter((k) => k.name === "ve-bar").map((k) => Number((k.attrs.value ?? "").trim())).filter(Number.isFinite)) : rows.map((r) => r.value);
   let max = Math.max(0, ...group);
   const low = Math.max(0, ...group.map((v) => -v));
   if (n.attrs.max !== undefined) {
@@ -40,9 +39,7 @@ function bars(n, ctx) {
   if (!rows.length) return "";
   // A shared max means a shared scale: the page's charts with that max share columns (9 and 6 cells at least, wider for their
   // widest label and value), so their bars still line up; others fit their own labels.
-  const shared = n.attrs.max !== undefined;
-  const cols = shared ? (ctx.tags ?? [n]).filter((t) => t.name === "ve-bars" && Number(t.attrs.max) === Number(n.attrs.max))
-    .flatMap((t) => kids(t).filter((k) => k.name === "ve-bar").map((k) => [textOf(k).trim(), withUnit((k.attrs.value ?? "").trim(), t.attrs.unit || "")]))
+  const cols = shared ? peers.flatMap((t) => kids(t).filter((k) => k.name === "ve-bar").map((k) => [textOf(k).trim(), withUnit((k.attrs.value ?? "").trim(), t.attrs.unit || "")]))
     : rows.map((r) => [r.name, withUnit(r.raw, unit)]);
   if (shared) for (const r of rows) if (cells(r.name) > 24) ctx.warnings.push(`${ctx.where(n)}: "${r.name}" is longer than 24 characters, which widens every chart on its scale; shorten it`);
   const labelW = Math.max(shared ? 9 : 0, ...cols.map(([s]) => cells(s))) * CH + 12;
