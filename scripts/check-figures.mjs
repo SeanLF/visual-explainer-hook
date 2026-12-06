@@ -98,6 +98,9 @@ const rg = rowGap();
 assert.deepEqual(rg.warnings, []);
 assert.match(rg.html, /<path class="ve-e" d="M[\d.]+ [\d.]+V[\d.]+H[\d.]+V[\d.]+"\/>/);
 assert.match(rowGap(`<ve-node id="c" at="1 2">C</ve-node><ve-node id="d" at="3 1">D</ve-node><ve-edge from="c" to="d"/>`).warnings.join(), /from c to d runs under box/);
+// a stepped-across arrow's label of many lines grows the gap between rows, so it stays clear of the end box
+const tall = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 2">B</ve-node><ve-node id="c" at="2 1">C</ve-node><ve-node id="d" at="1 2">D</ve-node>', `<ve-edge from="a" to="b" label="${Array(5).fill("request retries").join("\\n")}"/>`).html;
+assert.ok(Math.max(...[...tall.matchAll(/<tspan[^>]* y="([\d.]+)"/g)].map((m) => +m[1])) + 6 <= +tall.match(/class="ve-n[^"]*"[^>]*transform="translate\([\d.]+ ([\d.]+)\)"[^>]*>(?:(?!<\/g>)[\s\S])*?>B</)[1]);
 
 // a page with 4+ sections (each with an h2) and no <nav> gets the section nav before <main>; ids it lacks are added, existing ones kept
 const secs = (n, extra = "") => page(`${extra}` + Array.from({ length: n }, (_, i) => `<section${i === 1 ? ' id="keep"' : ""}><h2>Step ${i + 1}</h2><p>x</p></section>`).join(""));

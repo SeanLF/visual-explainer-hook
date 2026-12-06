@@ -101,8 +101,9 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   // boxes with more than one labeled arrow out: their turning arrows put the label on their own last leg
   const fanned = new Set(edges.filter((e) => e.attrs.label).map((e) => e.attrs.from).filter((f, i, all) => all.indexOf(f) !== i));
   // a label beside a vertical arrow sits between two rows: on a page that gap grows to hold its lines
-  // and so does one beside the last leg of a fanning turn, which also runs down half its start box
-  const legRoom = (e) => (colOf.get(e.attrs.from) === colOf.get(e.attrs.to) ? 0 : fanned.has(e.attrs.from) && boxes.get(e.attrs.from)?.r !== boxes.get(e.attrs.to)?.r ? H / 2 : null);
+  // and so does one beside the last leg of a fanning turn, which also runs down half its start box, and a turning arrow's,
+  // which steps across in the gap between rows when both turns are blocked
+  const legRoom = (e) => (colOf.get(e.attrs.from) === colOf.get(e.attrs.to) ? 0 : boxes.get(e.attrs.from)?.r === boxes.get(e.attrs.to)?.r ? null : fanned.has(e.attrs.from) ? H / 2 : 0);
   const GY = page ? Math.max(GY0, ...edges.filter((e) => e.attrs.label && legRoom(e) !== null).map((e) => labelLines(e.attrs.label).length * 17 + 22 - legRoom(e))) : GY0;
   // the gap holds the widest label of an arrow across it, and a label beside a vertical arrow (8 right of the line, 16 clear of the next column)
   const need = Math.max(0, ...edges.filter((e) => e.attrs.label).map((e) => (colOf.get(e.attrs.from) !== colOf.get(e.attrs.to) ? labelW(e.attrs.label) + 16 : labelW(e.attrs.label) + 24 - W / 2)));
