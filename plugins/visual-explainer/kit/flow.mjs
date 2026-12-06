@@ -240,8 +240,9 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   // tokens sit between the arrows and the boxes, so a token enters a box and leaves from the far side
   // on a page, 14-unit labels stay at 12 px or more on narrow screens, and a small drawing does not grow past 1.3×
   const min = Math.ceil((w * 12) / 14), size = page ? ` ve-flow" style="--min: ${min}px; --max: ${Math.round(w * 1.3)}px` : "";
-  // a page column holds 984 px at 1280 px (5 boxes in a row need 1053), so a wider drawing scrolls sideways in its frame
-  // shortcut: measured on the default layout; beside the side section nav the column is narrower, so a drawing just under 984 px still scrolls there unwarned
-  if (page && min > 984) warnings.push(`${where(n)}: the drawing needs ${min} px to keep labels at 12 px, wider than a page column (984 px at 1280 px), so it scrolls sideways; keep at most 4 columns, for example by running it top-down (swap the two numbers of each at="column row"), and keep labels beside vertical arrows short`);
+  // a page column holds 984 px at 1280 px, and kit.js widens a full-column frame into the room beside it (5 boxes in a row
+  // need 1053), so only a drawing over 1178 px (1280 less a 17 px scrollbar, 2 × 16 px margins, the frame's 53 px) scrolls
+  // shortcut: measured on the default layout; beside the side section nav there is no room to widen into, so a drawing over 984 px still scrolls there unwarned
+  if (page && min > 1178) warnings.push(`${where(n)}: the drawing needs ${min} px to keep labels at 12 px, wider than a 1280 px window holds (1178 px, with the room beside the column), so it scrolls sideways; keep at most 5 columns, for example by running it top-down (swap the two numbers of each at="column row"), and keep labels beside vertical arrows short`);
   return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${bot - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[0]).join("")}${regionSvg.map((g) => g[1]).join("")}${edgeSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
 }

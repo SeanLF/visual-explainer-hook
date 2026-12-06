@@ -135,6 +135,28 @@ if (!still) {
   for (const el of document.querySelectorAll('main > *')) io.observe(el);
 }
 
+// A frame wider than its column (a 5-box <ve-flow>, a wide table) first takes the free room beside the column, so it scrolls
+// only past the window. Full-column figures only: one in a grid cell would cover its neighbours.
+const widen = () => {
+  const vw = document.documentElement.clientWidth, gap = 16, frames = [...document.querySelectorAll('main .frame')], need = new Map();
+  for (const f of frames) f.style.marginLeft = f.style.marginRight = '';
+  for (const f of frames) {   // a nested frame scrolls inside its own box, so its outermost frame widens for it
+    let top = f;
+    for (let a = f.parentElement.closest('.frame'); a; a = a.parentElement.closest('.frame')) top = a;
+    const extra = f.scrollWidth - f.clientWidth;
+    if (extra > 0) need.set(top, Math.max(need.get(top) || 0, extra));
+  }
+  for (const [f, extra] of need) {
+    const box = (f.closest('figure') || f).getBoundingClientRect(), main = f.closest('main'), pad = parseFloat(getComputedStyle(main).paddingLeft) * 2;
+    if (box.width < main.clientWidth - pad - 1) continue;
+    let left = Math.min(extra / 2, Math.max(0, box.left - gap));
+    const right = Math.min(extra - left, Math.max(0, vw - box.right - gap));
+    left = Math.min(extra - right, Math.max(0, box.left - gap));
+    f.style.marginLeft = -left + 'px'; f.style.marginRight = -right + 'px';
+  }
+};
+widen(); addEventListener('load', widen); addEventListener('resize', widen);
+
 // reader replies (kit/reply.js, inlined before this); a page opened raw has none
 window.veReply?.page();
 

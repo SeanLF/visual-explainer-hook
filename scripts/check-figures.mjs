@@ -64,10 +64,12 @@ assert.match(renderPage(page('<figure><ve-stack label="l"><ve-bar value="97">A</
 assert.doesNotMatch(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmno</ve-node></ve-flow></figure>')).html, /textLength/);
 assert.doesNotMatch(renderPage(page('<figure><ve-flow label="l"><ve-node id="a" at="1 1">abcdefghijklmnopqrstu</ve-node></ve-flow></figure>')).html, /textLength/);
 
-// a <ve-flow> wider than a page column (5 boxes in a row) warns, and its layout stays as written; a long label beside a vertical arrow wraps, so 4 still fit
+// a <ve-flow> wider than a 1280 px window holds (6 boxes in a row) warns, and its layout stays as written; 5 fit, since kit.js widens
+// their frame beside the column; a long label beside a vertical arrow wraps, so 4 still fit
 const flow = (n) => renderPage(page(`<figure><ve-flow label="l">${[...Array(n)].map((_, i) => `<ve-node id="n${i}" at="${i + 1} 1">N</ve-node>`).join("")}</ve-flow></figure>`));
 assert.deepEqual(flow(4).warnings, []);
-assert.match(flow(5).warnings.join(), /needs 1053 px to keep labels at 12 px, wider than a page column/);
+assert.deepEqual(flow(5).warnings, []);
+assert.match(flow(6).warnings.join(), /needs \d+ px to keep labels at 12 px, wider than a 1280 px window holds/);
 assert.match(flow(5).html, /ve-flow"[^>]*viewBox="\S+ \S+ 1228 96"/);
 assert.deepEqual(renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="4 1">A</ve-node><ve-node id="b" at="4 2">B</ve-node><ve-edge from="a" to="b" label="retries with exponential backoff later"/></ve-flow></figure>`)).warnings, []);
 
