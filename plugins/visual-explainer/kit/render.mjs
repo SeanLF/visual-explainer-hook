@@ -189,7 +189,7 @@ export function renderPage(source, { sendBack = false, root = process.cwd(), mod
       if (!id) {
         for (id = `s${i + 1}`; taken.has(id); id += "-"); taken.add(id); s.attrs.id = id;
         // an empty id="" is filled in, since a second id attribute loses: browsers keep the first
-        const empty = s.openRaw.match(/\sid\s*=\s*(?:"\s*"|'\s*')/);
+        const empty = s.openRaw.match(/\sid\s*=\s*(?:"\s*"|'\s*')/i);
         s.openRaw = empty ? s.openRaw.replace(empty[0], ` id="${id}"`) : s.openRaw.replace(/\s*>$/, ` id="${id}">`);
       }
       // encoded for the URL as well as escaped for HTML: kit.js reads the hash with decodeURIComponent, so a raw % throws and a space matches the wrong id

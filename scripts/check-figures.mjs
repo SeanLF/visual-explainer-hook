@@ -117,10 +117,12 @@ const enc = renderPage(page(Array.from({ length: 4 }, (_, i) => `<section id="${
 assert.deepEqual(enc.errors, []);
 assert.match(enc.html, /<a href="#cpu-95%25">/);
 assert.match(enc.html, /<a href="#a%20b">/);
-// a section that already has an empty id="" has it filled, not a second id attribute appended (browsers keep the first)
-const emptyId = renderPage(page(`<section id=""><h2>One</h2></section>` + Array.from({ length: 3 }, (_, i) => `<section><h2>S${i}</h2></section>`).join(""))).html;
-assert.match(emptyId, /<section id="s1">/);
-assert.doesNotMatch(emptyId, /id="" id=/);
+// a section that already has an empty id="" (in any case, as HTML attribute names are) has it filled, not a second id attribute appended (browsers keep the first)
+for (const attr of ["id", "ID"]) {
+  const emptyId = renderPage(page(`<section ${attr}=""><h2>One</h2></section>` + Array.from({ length: 3 }, (_, i) => `<section><h2>S${i}</h2></section>`).join(""))).html;
+  assert.match(emptyId, /<section id="s1">/);
+  assert.doesNotMatch(emptyId, /id="" id=/i);
+}
 
 // review 1 (qwen): a Z label sits in the first gap, not beside a box of a row it passes; two Z or row-gap arrows with no end in
 // common never share one gap line (the later one warns); BMP symbols count two cells; a shared max compares as a number;
