@@ -52,7 +52,7 @@ main turn ends
 | `status.sh [N]` | The last N runs: time, effort, steps, step-1 cache, reply, files written. `⏳ running (or died)` marks an unfinished run. |
 | `stats.sh [since] [until]` | Per-model scoreboard from `runs/` and the pages: runs, pages, SKIP, failed, repaired, time to a page, steps. |
 | data `logs/<session_id>.md` | Append-only log per Claude session: masked prompt + reply per turn, `## compact` summaries, `→ page:` markers. |
-| data `runs/<id>-<tag>.jsonl` | Each run's own pi session (fresh every run), read by `status.sh` / `stats.sh`. |
+| data `runs/<id>-<tag>.jsonl` | Each run's own pi session (fresh every run), read by `status.sh` / `stats.sh`. After the run its log message keeps only `<log> lines A-B of <logs file> </log>`, not a copy of the log. |
 | data `run.log`, `usage.log` | One result line per run with render output; one usage JSON line per run. |
 | data `in.XXXXXX` | Hook stdin while a run is in flight; a leftover file means a run is still going or crashed. |
 | data `models` | The lineup (below). |
