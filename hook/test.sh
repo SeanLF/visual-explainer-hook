@@ -8,6 +8,7 @@ s=$(mktemp -d); t=$s/visual-explainer-hook; mkdir -p "$t"; trap 'rm -rf "$s"' EX
 mkdir -p "$t/bin" "$t/runs"; cat >"$t/bin/pi" <<EOF
 #!/bin/sh
 cat >"$t/runs/stdin"; printf "%s\n" "\$@" >>"$t/runs/calls"; printf "%s\n" "\$@" >"$t/runs/args"
+p=; for a in "\$@"; do [ "\$p" = --session ] && jq -cn --rawfile s "$t/runs/stdin" '{type:"message",message:{role:"user",content:[{type:"text",text:\$s}]}}' >>"\$a"; p=\$a; done
 if [ -f "$t/page" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1/p' "$t/runs/stdin")
   [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
 [ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
@@ -57,6 +58,7 @@ check "repair lists the problems"   "$(head -c 27 "$t/runs/stdin")" "The script 
 check "repair in the same session"  "$(grep -A1 -x -e --session "$t/runs/calls" | grep -v -x -e --session -e -- | uniq | wc -l)" 1
 touch "$t/ok"; run next 'ask after the page' "$long" >/dev/null; rm -f "$t/ok"
 check "page lines reach the next run" "$(grep -c '^→ page: ' "$t/runs/stdin")" 1
+check "run file keeps a line range, not the log" "$(jq -r 'select(.type=="message" and .message.role=="user") | .message.content[0].text | select(startswith("<log>")) | startswith("<log> lines ")' "$t"/runs/turn-*.jsonl | sort -u | tr -d "\n")" true
 # the box: a write outside runs/ and the page dir does not survive (the stub appends to the models file)
 printf '#!/bin/sh\necho injected >>"%s/models"; echo SKIP\n' "$t" >"$t/bin/pi"; rm -f "$t/models"
 sid=s5; run boxed 'try to write outside' "$long" >/dev/null

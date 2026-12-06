@@ -49,8 +49,8 @@ main turn ends
 | `explain.sh` | The hook. All logic lives here. |
 | `contract.md` | The explainer's system prompt. It replaces pi's default coding-assistant prompt, whose "inspect files" role made explainers wander. |
 | `test.sh` | Self-check with a stub `pi` (no model calls). Must print `all passed` after every edit to `explain.sh`. |
-| `status.sh [N]` | The last N runs: time, effort, steps, step-1 cache, reply, files read or written. `⏳ running (or died)` marks an unfinished run. |
-| `stats.sh [since] [until]` | Per-model scoreboard from `runs/` and the pages: runs, pages, SKIP, failed, repaired, time to a page, steps, reads. |
+| `status.sh [N]` | The last N runs: time, effort, steps, step-1 cache, reply, files written. `⏳ running (or died)` marks an unfinished run. |
+| `stats.sh [since] [until]` | Per-model scoreboard from `runs/` and the pages: runs, pages, SKIP, failed, repaired, time to a page, steps. |
 | data `logs/<session_id>.md` | Append-only log per Claude session: masked prompt + reply per turn, `## compact` summaries, `→ page:` markers. |
 | data `runs/<id>-<tag>.jsonl` | Each run's own pi session (fresh every run), read by `status.sh` / `stats.sh`. |
 | data `run.log`, `usage.log` | One result line per run with render output; one usage JSON line per run. |
@@ -92,5 +92,4 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - Different sessions run in parallel: a burst of quick turns starts one pi process per model line per session, and tabs can open out of order.
 - A turn started by a background-task notification is logged with the `<task-notification>` text as its prompt; every `claude -p` run also fires the hook.
 - A problem can survive the one repair round. A source error leaves only `.src.html` and no page; a visual `✗` still writes and opens the page.
-- `m3` almost never answers SKIP; a "pass this turn" request addressed to the explainer stops a page.
 - `status.sh` cannot tell a still-running run from a dead one; `runs/` and `logs/` grow without pruning.

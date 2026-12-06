@@ -27,15 +27,15 @@ L="$D/logs/${sid:-nosession}.md"; mkdir -p "$D/logs"
 # This turn's input: the last real user prompt (string, or text blocks without tool_result)
 # plus messages typed mid-turn, which the transcript stores as queued_command attachments.
 # A compact summary is a non-meta user message too; skip it, or a mid-turn auto-compact would pose as the prompt.
-prompt=$(jq -rs '[.[] |
+# Stream out the lines that can hold the prompt first: slurping a 94 MB transcript took 2 s and 276 MB per turn.
+prompt=$(jq -c 'select((.type=="user" and (.isMeta|not) and (.isCompactSummary|not) and (.message.content | type=="string" or any(.[]?; .type=="text"))) or (.type=="attachment" and .attachment.type=="queued_command"))' "$(jq -r .transcript_path "$in")" | jq -rs '[.[] |
     if .type=="user" and (.isMeta|not) and (.isCompactSummary|not) then .message.content
       | (if type=="string" then . else ([.[]? | select(.type=="text") | .text] | join("\n")) end)
       | select(length>0) | {p: .}
     elif .type=="attachment" and .attachment.type=="queued_command" then {q: (.attachment.prompt | tostring)}
     else empty end]
   | (map(has("p")) | rindex(true)) as $i
-  | if $i == null then "" else [.[$i:][] | .p // "(added mid-turn) \(.q)"] | join("\n\n") end' \
-  "$(jq -r .transcript_path "$in")")
+  | if $i == null then "" else [.[$i:][] | .p // "(added mid-turn) \(.q)"] | join("\n\n") end')
 
 # Stage 1 (free): stray Enter, slash command. No reply-length rule: short parent replies are the goal,
 # so whether a turn deserves a page is left to the model (SKIP).
@@ -78,7 +78,6 @@ command -v bwrap >/dev/null || { box=(); echo "$(date -Is) ERROR bwrap missing: 
 sys+=(--append-system-prompt "Write the page in the language of the agent's replies in the log, even though these instructions are in English.")
 
 cd "$D" || exit 1   # fixed cwd: pi puts cwd in the system prompt
-mkdir -p runs "$OUT"
 # The explainer's context mirrors the parent's: one segment per session, from the session start or the parent's
 # latest compact summary, no size cap (user's call; the parent compacts before its window fills).
 c=$(grep -nE '^## compact [0-9a-f-]{36}$' "$L" | tail -1)   # "<line>:## compact <uuid>", empty before any compact
@@ -132,6 +131,9 @@ explain() {
     # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does
     [ -f "$OUT/$page.html" ] && setsid -f xdg-open "$OUT/$page.html" >/dev/null 2>&1
   fi
+  # The log is in $L already: keep its line range here, not a copy, or run files grow with the square of the turns.
+  jq -c --arg r "<log> lines ${first:-1}-$end of $L </log>" 'if .type=="message" and .message.role=="user" and (.message.content[0].text // "" | startswith("<log>"))
+    then .message.content[0].text |= ($r + (split("</log>") | last)) else . end' "$J" >"$J.tmp" && mv "$J.tmp" "$J"
   echo "$(date -Is) $page ${res:-<no reply>}"
   # The script names the page (its id and the page's first <h1>), so the reply's wording never decides what is counted.
   [ -f "$OUT/$page.html" ] && printf '→ page: %s.html | %s\n' "$page" "$(grep -o '<h1[^>]*>[^<]*' "$OUT/$page.src.html" | head -1 | sed 's/<h1[^>]*>//')" | append >/dev/null
