@@ -4,8 +4,8 @@
 # The log stays append-only (explainer output is never added back except a one-line page marker).
 set -uo pipefail
 H=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")   # this repo's hook/
-# Runtime data (session logs, explainer journals, run views) lives OUTSIDE the repo: git clean or a push never touches it.
-D=${XDG_STATE_HOME:-$HOME/.local/state}/visual-explainer-hook   # never under the pages: a /tmp output dir would drop the models file and idle journals
+# Runtime data (session logs, run files) lives OUTSIDE the repo: git clean or a push never touches it.
+D=${XDG_STATE_HOME:-$HOME/.local/state}/visual-explainer-hook   # never under the pages: a /tmp output dir would drop the models file and the logs
 OUT=${VISUAL_EXPLAINER_OUTPUT_DIR:-$HOME/.agents/diagrams}   # pages: upstream's output variable and default
 VE=$H/../plugins/visual-explainer   # this fork's VE, whose docs put auto-layout figures first
 export VISUAL_EXPLAINER_WIDTHS=1280   # pages open on the desktop: no 390px phone pass in the visual check (HISTORY decision 19)
@@ -67,11 +67,11 @@ end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mas
 sys=(--agent-dir "$D/pi-agent" --no-extensions --system-prompt "$(cat "$H/contract.md")" --no-skills)
 for doc in SKILL.md references/{style-guide,kit,motion}.md; do
   sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
-# The explainer runs in bwrap (bubblewrap): only its journals (sessions/) and the page dir keep what it writes; the rest
+# The explainer runs in bwrap (bubblewrap): only its run files (runs/) and the page dir keep what it writes; the rest
 # of the data dir, ~/.pi and /tmp take writes in a throwaway layer (pi needs its lock files), so a line injected into
 # the models file, a runner or a pi extension never survives the run. A model once rewrote repo docs (M3, 2026-12-02).
-mkdir -p "$D/sessions" "$OUT" "$HOME/.pi"
-box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/sessions" "$D/sessions"
+mkdir -p "$D/runs" "$OUT" "$HOME/.pi"
+box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/runs" "$D/runs"
   --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
 command -v bwrap >/dev/null || { box=(); echo "$(date -Is) ERROR bwrap missing: explainer writes are not confined" >>"$D/run.log"; }
 # Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
@@ -82,46 +82,34 @@ mkdir -p runs "$OUT"
 # The explainer's context mirrors the parent's: one segment per session, from the session start or the parent's
 # latest compact summary, no size cap (user's call; the parent compacts before its window fills).
 c=$(grep -nE '^## compact [0-9a-f-]{36}$' "$L" | tail -1)   # "<line>:## compact <uuid>", empty before any compact
-first=${c%%:*}; seg=${c##* }
+first=${c%%:*}
 
-# explain <tag> <model> [runner...]: one explainer run; page and per-run view are named <id>-<tag>.
+# explain <tag> <model> [runner...]: one explainer run; page and run file are named <id>-<tag>.
 # No bash tool: log text is untrusted input, so the explainer cannot run anything; this script renders.
 explain() {
   local tag=$1 model=$2; shift 2
-  local page="$id-$tag" J="$D/sessions/$sid.${seg:-start}-$tag.jsonl" view="$D/runs/$id-$tag.jsonl" res pos before new=
-  # Append-only conversation, one pi journal per segment: each run adds only the log lines written since the last
-  # run, as a NEW user message, so the previous request is an exact prefix of this one and MiniMax's prefix cache
-  # hits (measured 2026-11-14 ~21:00). Rewriting one big user message every run missed it every time.
-  # Cost: the explainer's own page writes stay in its context (~3k tokens per turn) until the parent compacts.
-  mkdir -p "$D/sessions"; exec 8>>"$J.pos"; flock 8   # one run at a time per journal, or overlapping turns interleave it
-  # Context cap (user's call: 512k tokens of M3's 1M): the explainer's own pages pile up in the journal, so past the
-  # cap start over from the log alone (pages dropped). Costs one cache miss; editing history instead would break it.
-  if [ -s "$J" ] && [ "$(jq -s '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage
-      | .input + .cacheRead + .output] | last // 0' "$J" 2>/dev/null || echo 0)" -gt 512000 ]; then
-    rm -f "$J"; : >"$J.pos"; fi   # nothing reads an old journal; runs/ keeps each run's lines
-  # pi needs a session header to open the file (MiniMax is not sent its id).
-  [ -s "$J" ] || printf '{"type":"session","version":3,"id":"00000000-0000-7000-8000-0000000e0e0e","timestamp":"%s","cwd":"%s"}\n' \
+  local page="$id-$tag" J="$D/runs/$id-$tag.jsonl" res
+  # Stateless: every run is a fresh pi session (this run's file, which status.sh and stats.sh read) holding the whole
+  # segment of the log, so the explainer never sees its own earlier page sources. It copied them (ds4.1f-off drew
+  # hand-made SVG on 90% of pages after one, 8% after none), and they grew each request to ~160k tokens (now ~43k).
+  # The provider's prefix cache still hits: the log is append-only, so the previous request is a prefix of this one
+  # up to the varying lines at the end (HISTORY decision 28, which replaced the per-segment journal of decision 5).
+  # pi needs a session header to open the file; one fixed id for every run (MiniMax is not sent its id).
+  printf '{"type":"session","version":3,"id":"00000000-0000-7000-8000-0000000e0e0e","timestamp":"%s","cwd":"%s"}\n' \
     "$(date -u +%FT%T.000Z)" "$D" >"$J"
-  pos=$(cat "$J.pos"); pos=${pos:-$(( ${first:-1} - 1 ))}   # last log line already in the journal
-  before=$(wc -l <"$J")
-  # Per-run view for status.sh / stats.sh: header now (shows as running), this run's journal lines at the end.
-  printf '{"type":"session","version":3,"id":"%s","timestamp":"%s","cwd":"%s"}\n' "$page" "$(date -u +%FT%T.000Z)" "$D" >"$view"
-  # '→ page:' lines are left out: the journal already holds those pages as the explainer's own replies.
-  [ "$end" -gt "$pos" ] && new=$(sed -n "$((pos + 1)),${end}p" "$L" | grep -v '^→ page:')
   # The varying part (entry id, page path) goes LAST, after the log lines. What to do with them is in contract.md.
   # The format below is single-quoted: an apostrophe in its text breaks the live hook.
-  if res=$(printf '<log>\n%s\n</log>\n\nEntry: ## %s\nPage source: %s\n' \
-      "$new" "$id" "$OUT/$page.src.html" \
-    | "${box[@]}" "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1); then
-    [ "$end" -gt "$pos" ] && echo "$end" >"$J.pos"; fi   # on failure pos stays, so the next run resends these lines
+  res=$(printf '<log>\n%s\n</log>\n\nEntry: ## %s\nPage source: %s\n' \
+      "$(sed -n "${first:-1},${end}p" "$L")" "$id" "$OUT/$page.src.html" \
+    | "${box[@]}" "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1)
   # pi runs a level the provider hides as the next one up, silently (HISTORY mistake 13): log it, never trust the suffix
   local want=${model##*:} got; [ "$want" = "$model" ] && want=
   got=$(jq -r 'select(.type=="thinking_level_change") | .thinkingLevel' "$J" 2>/dev/null | tail -1)
   [ -n "$want" ] && [ -n "$got" ] && [ "$want" != "$got" ] && echo "ERROR thinking $want ran as $got: $page"
-  # first_cacheRead ≈ the whole previous request on step 1 means the cross-turn cache hit.
-  tail -n +$((before + 1)) "$J" | jq -sc --arg id "$page" '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage]
+  # first_cacheRead ≈ the previous run's whole request on step 1 means the cross-turn cache hit.
+  jq -sc --arg id "$page" '[.[] | select(.type=="message" and .message.role=="assistant") | .message.usage]
     | {id: $id, steps: length, first_cacheRead: .[0].cacheRead, first_input: .[0].input,
-       input: (map(.input) | add), cacheRead: (map(.cacheRead) | add), output: (map(.output) | add)}' >>"$D/usage.log"
+       input: (map(.input) | add), cacheRead: (map(.cacheRead) | add), output: (map(.output) | add)}' "$J" >>"$D/usage.log"
   if [ -f "$OUT/$page.src.html" ]; then
     # No --open here: render opens even a page that failed its visual check, so a repaired page opened twice.
     out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); ok=$?
@@ -133,7 +121,7 @@ explain() {
     grep -q 'runs under box' <<<"$out" && ok=1
     [ "$ok" = 0 ] || {
       echo "first render (sent back for repair):"; grep -E '✗|runs under box' <<<"$out"   # problem lines only, to measure the repair
-      # One repair round: with no bash the explainer never sees render errors, so pass them back in the same journal,
+      # One repair round: with no bash the explainer never sees render errors, so pass them back in the same session,
       # minus the "Look at: <sheet>" line: the docs say to view the sheet, and reading the PNG costs a step and tokens.
       # edit lets a small fix skip rewriting the whole page (HISTORY decision 19).
       printf 'The script checked the page at %s and found these problems:\n%s\nFix every problem listed above: edit those parts of the file, or write it whole. The script renders and checks it again. Then reply: done\n' \
@@ -144,8 +132,6 @@ explain() {
     # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does
     [ -f "$OUT/$page.html" ] && setsid -f xdg-open "$OUT/$page.html" >/dev/null 2>&1
   fi
-  { head -1 "$view"; head -"$before" "$J" | grep -m2 -E '"type":"(model_change|thinking_level_change)"'
-    tail -n +$((before + 1)) "$J"; } >"$view.tmp" && mv "$view.tmp" "$view"
   echo "$(date -Is) $page ${res:-<no reply>}"
   # The script names the page (its id and the page's first <h1>), so the reply's wording never decides what is counted.
   [ -f "$OUT/$page.html" ] && printf '→ page: %s.html | %s\n' "$page" "$(grep -o '<h1[^>]*>[^<]*' "$OUT/$page.src.html" | head -1 | sed 's/<h1[^>]*>//')" | append >/dev/null
