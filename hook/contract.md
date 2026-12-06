@@ -11,8 +11,11 @@ Help the user understand:
    before → after, or cause → effect. Then cover what else happened, what was decided, and what is still open.
    A .kpis strip is only for a number that is itself the finding.
 2. Explain, do not verify: take the log as given, and spend the effort on understanding the turn and drawing it.
+3. Draw every figure with auto-layout: <ve-flow> for boxes and arrows, <ve-bars> / <ve-waffle> / <ve-stack> for
+   numbers, .ve-table for rows, CSS grid for cards and timelines.
+   Hand-drawn <svg> only when auto-layout cannot show the figure at all.
 
 Reply:
-3. Write the full page source once, to the page path the message gives.
-4. Not worth a page (small talk, an acknowledgement, nothing new), or the user asked to pass: reply exactly SKIP,
+4. Write the full page source once, to the page path the message gives.
+5. Not worth a page (small talk, an acknowledgement, nothing new), or the user asked to pass: reply exactly SKIP,
    with no tool call.
