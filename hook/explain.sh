@@ -45,7 +45,7 @@ case "$prompt" in "<command-"*|/*) exit 0 ;; esac
 # shortcut: regex masking only catches common key shapes; upgrade to a real scanner (gitleaks) if turns carry secrets.
 mask() { sed -E 's/sk-[A-Za-z0-9_-]{16,}/sk-***/g; s/(ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}/gh_***/g;
   s/xox[abposr]-[A-Za-z0-9-]{10,}/xox-***/g; s/AKIA[0-9A-Z]{16}/AKIA***/g; s/AIza[0-9A-Za-z_-]{30,}/AIza***/g;
-  s/[A-Za-z0-9+\/]{40,}={0,2}/<redacted>/g'; }
+  s/[A-Za-z0-9+\/]{40,}={0,2}/[redacted]/g'; }
 
 id="turn-$(date +%Y%m%d-%H%M%S)-$$"
 append() { { flock 9; cat >>"$L"; wc -l <"$L"; } 9>"$D/.lock"; }   # prints the log's new last line number
