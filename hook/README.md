@@ -26,7 +26,8 @@ main turn ends
          4. mask key-like strings → append "## turn-<ts>-<pid>" entry to logs/<session_id>.md (flock on .lock)
          5. for each model line, in parallel, each in a fresh pi session (its own run file):
               pi -p --model <m> --tools write --no-context-files --agent-dir pi-agent --no-extensions --session runs/<id>-<tag>.jsonl \
-                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 4 (VE SKILL.md + style-guide, kit, motion)                 < "<log>the log segment up to this entry</log>" + "Entry: ## <id>" + "Page source: …"
+                 --system-prompt <contract.md> --no-skills --append-system-prompt <doc path=…> × 4 (VE SKILL.md + style-guide, kit, motion) \
+                 < "<log>the log segment up to this entry</log>" + "Entry: ## <id>" + "Page source: …"
                  (the log holds the whole segment: from the session start or the latest compact summary, with a → page: line per page made)
               → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
               → the script renders: node kit/render.mjs <src>, whose visual check (headless Chromium) flags overlapping, overflowing, or tiny labels (at 1280px only: VISUAL_EXPLAINER_WIDTHS=1280)
@@ -92,4 +93,4 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - Different sessions run in parallel: a burst of quick turns starts one pi process per model line per session, and tabs can open out of order.
 - A turn started by a background-task notification is logged with the `<task-notification>` text as its prompt; every `claude -p` run also fires the hook.
 - A problem can survive the one repair round. A source error leaves only `.src.html` and no page; a visual `✗` still writes and opens the page.
-- `status.sh` cannot tell a still-running run from a dead one; `runs/` and `logs/` grow without pruning.
+- `status.sh` and `stats.sh` cannot tell a still-running run from a dead one (`stats.sh` counts both as running); `runs/` and `logs/` grow without pruning.
