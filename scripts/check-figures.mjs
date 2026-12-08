@@ -88,6 +88,7 @@ assert.match(signed.html, /<path class="ann" d="M122.67 0V52"\/><text y="12">up<
 // arrow labels and ✕ marks come after every arrow, so their halo sits on a line that crosses them
 const layered = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-node id="c" at="2 2">C</ve-node><ve-edge from="a" to="b" label="first"/><ve-edge from="a" to="c" label="second" gone/></ve-flow></figure>`)).html;
 assert.ok(layered.lastIndexOf('<path class="ve-e') < layered.indexOf('class="ve-el') && layered.indexOf('class="ve-el') < layered.indexOf('class="ve-x'));
+assert.ok(layered.lastIndexOf('class="ve-n') < layered.indexOf('class="ve-el')); // labels after boxes
 // a band's name is drawn after every arrow too
 const banded = renderPage(page(`<figure><ve-flow label="l"><ve-region id="g" label="group"><ve-node id="a" at="1 1">A</ve-node></ve-region><ve-node id="b" at="2 1">B</ve-node><ve-edge from="b" to="a"/></ve-flow></figure>`)).html;
 assert.ok(banded.lastIndexOf('<path class="ve-e') < banded.indexOf('class="ve-bnd-t') && banded.lastIndexOf('class="ve-bnd"') < banded.indexOf('<path class="ve-e'));

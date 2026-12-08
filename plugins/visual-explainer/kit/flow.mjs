@@ -207,7 +207,7 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
     if (lines.length) bot = Math.max(bot, y0 + 17 * (lines.length - 1) + 6);
     const label = !e.attrs.label ? "" : lines.length === 1 ? `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r}${squeeze} x="${lx}" y="${y0}">${esc(lines[0])}</text>`
       : `<text class="ve-el${vertical ? (left ? " l" : " r") : ""}"${r}>${lines.map((s, i) => `<tspan x="${lx}" y="${y0 + 17 * i}">${esc(s)}</tspan>`).join("")}</text>`;
-    // labels and ✕ marks are drawn after every arrow, so their halo sits on any line that crosses them
+    // labels and ✕ marks are drawn after every arrow and box, so their halo sits on any line or box edge that crosses them
     const marks = label + ("gone" in e.attrs ? `<text class="ve-x" x="${mx}" y="${my}">✕</text>` : "");
     return [`<g${ifAttrs(e)}><path class="${flags(e, "ve-e")}"${r}${draw} d="${d}"/></g>`, marks && `<g${ifAttrs(e)}>${marks}</g>`];
   });
@@ -240,5 +240,5 @@ export function expandFlow(n, { errors, warnings, where, ref, callout = () => ""
   // need 1053), so only a drawing over 1178 px (1280 less a 17 px scrollbar, 2 × 16 px margins, the frame's 53 px) scrolls
   // shortcut: measured on the default layout; beside the side section nav there is no room to widen into, so a drawing over 984 px still scrolls there unwarned
   if (page && min > 1178) warnings.push(`${where(n)}: the drawing needs ${min} px to keep labels at 12 px, wider than a 1280 px window holds (1178 px, with the room beside the column), so it scrolls sideways; keep at most 5 columns, for example by running it top-down (swap the two numbers of each at="column row"), and keep labels beside vertical arrows short`);
-  return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${bot - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[0]).join("")}${regionSvg.map((g) => g[1]).join("")}${edgeSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
+  return `<div class="frame"><svg class="ve-svg${size}" viewBox="${x0} ${y0} ${w} ${bot - y0}" role="img" aria-label="${esc(n.attrs.label || "")}">${regionSvg.map((g) => g[0]).join("")}${edgeSvg.map((g) => g[0]).join("")}${regionSvg.map((g) => g[1]).join("")}${toks.join("")}${nodeSvg.join("")}${edgeSvg.map((g) => g[1]).join("")}${callouts.join("")}</svg></div>${n.machine?.proof ?? ""}`;
 }
