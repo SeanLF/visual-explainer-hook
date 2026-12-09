@@ -68,13 +68,14 @@ check "model script never runs"    "$([ -f "$s/pwned" ] && echo ran || echo not-
 check "model refused in both renders" "$(( $(grep -c 'models run only' "$t/out") >= 2 ))" 1
 # the box: a write outside runs/ and the page dir does not survive (the stub appends to the models file and the pi profile),
 # not even with a page dir that holds the data dir; and no scratch dir (a profile copy, maybe with keys) is left behind
-printf '#!/bin/sh\necho injected >>"%s/models"; echo injected >>"%s/pi-agent/models.json"; echo SKIP\n' "$t" "$t" >"$t/bin/pi"; rm -f "$t/models"
-left() { ls -d "${TMPDIR:-/tmp}"/tmp.*/pi-agent 2>/dev/null | wc -l | tr -d ' '; }; l0=$(left)
-sid=s5; run boxed 'try to write outside' "$long" >/dev/null
-check "box drops writes outside"    "$([ -s "$t/models" ] && echo kept || echo dropped)$(cat "$t/pi-agent/models.json" 2>/dev/null | grep -c injected)" dropped0
-out=$s; run boxed2 'try with the page dir above the data dir' "$long" >/dev/null; out=
-check "box holds under a wide page dir" "$([ -s "$t/models" ] && echo kept || echo dropped)$(cat "$t/pi-agent/models.json" 2>/dev/null | grep -c injected)" dropped0
-check "no scratch dir left behind"  "$(left)" "$l0"
+# runs/probe is the control: the stub ran, and runs/ stays writable. TMPDIR of its own, so live hook runs do not count.
+printf '#!/bin/sh\necho ran >>"%s/runs/probe"; echo injected >>"%s/models"; echo injected >>"%s/pi-agent/models.json"; echo SKIP\n' "$t" "$t" "$t" >"$t/bin/pi"; rm -f "$t/models"
+mkdir -p "$s/tmp"; left() { ls -d "$s"/tmp/tmp.*/pi-agent 2>/dev/null | wc -l | tr -d ' '; }
+sid=s5; TMPDIR=$s/tmp run boxed 'try to write outside' "$long" >/dev/null
+check "box drops writes outside"    "$(grep -c ran "$t/runs/probe")$([ -s "$t/models" ] && echo kept || echo dropped)$(cat "$t/pi-agent/models.json" 2>/dev/null | grep -c injected)" 1dropped0
+out=$s; TMPDIR=$s/tmp run boxed2 'try with the page dir above the data dir' "$long" >/dev/null; out=
+check "box holds under a wide page dir" "$(grep -c ran "$t/runs/probe")$([ -s "$t/models" ] && echo kept || echo dropped)$(cat "$t/pi-agent/models.json" 2>/dev/null | grep -c injected)" 2dropped0
+check "no scratch dir left behind"  "$(left)" 0
 # no sandbox (bwrap, sandbox-exec) in PATH: the turn is logged, but no explainer runs (fail closed)
 mkdir -p "$t/nobin"; for f in /usr/bin/* /bin/*; do b=$(basename "$f"); [ "$b" = bwrap ] || [ "$b" = sandbox-exec ] || ln -sf "$f" "$t/nobin/$b" 2>/dev/null; done
 ln -sf "$(readlink -f "$(command -v jq)")" "$t/nobin/jq"   # jq may be a mise shim, not under /usr/bin
