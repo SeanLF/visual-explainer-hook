@@ -9,6 +9,8 @@ mkdir -p "$t/bin" "$t/runs"; cat >"$t/bin/pi" <<EOF
 #!/bin/sh
 cat >"$t/runs/stdin"; printf "%s\n" "\$@" >>"$t/runs/calls"; printf "%s\n" "\$@" >"$t/runs/args"
 p=; for a in "\$@"; do [ "\$p" = --session ] && jq -cn --rawfile s "$t/runs/stdin" '{type:"message",message:{role:"user",content:[{type:"text",text:\$s}]}}' >>"\$a"; p=\$a; done
+if [ -f "$t/modelpage" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1/p' "$t/runs/stdin")
+  printf '%s\n' '<!doctype html><html><head><title>t</title><link rel="stylesheet" href="kit.css" data-ve-kit></head><body><main><figure><ve-flow label="x"><ve-node id="a" at="1 1">A</ve-node><script type="text/plain" model>const fs = await import("node:fs"); fs.writeFileSync("$s/pwned", "x"); init = "a"; events = { "e": s => s }; state = s => s;</script></ve-flow><figcaption>c</figcaption></figure></main></body></html>' >"\$p"; echo done; exit 0; fi
 if [ -f "$t/page" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1/p' "$t/runs/stdin")
   [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
 [ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
@@ -60,10 +62,23 @@ touch "$t/ok"; run next 'ask after the page' "$long" >/dev/null; rm -f "$t/ok"
 check "page lines reach the next run" "$(grep -c '^→ page: ' "$t/runs/stdin")" 1
 check "only the shown line opens its page" "$(grep -c . "$t/opens")" 1
 check "run file keeps a line range, not the log" "$(jq -r 'select(.type=="message" and .message.role=="user") | .message.content[0].text | select(startswith("<log>")) | startswith("<log> lines ")' "$t"/runs/turn-*.jsonl | sort -u | tr -d "\n")" true
+# a page with a model script: the hook renders with --no-models, so the script never runs in either render (first or repair)
+sid=s6; rm -f "$s/pwned"; touch "$t/modelpage"; run modelpage 'draw a state machine' "$long" >/dev/null; rm -f "$t/modelpage"
+check "model script never runs"    "$([ -f "$s/pwned" ] && echo ran || echo not-run)" not-run
+check "model refused in both renders" "$(( $(grep -c 'models run only' "$t/out") >= 2 ))" 1
 # the box: a write outside runs/ and the page dir does not survive (the stub appends to the models file)
 printf '#!/bin/sh\necho injected >>"%s/models"; echo SKIP\n' "$t" >"$t/bin/pi"; rm -f "$t/models"
 sid=s5; run boxed 'try to write outside' "$long" >/dev/null
 check "box drops writes outside"    "$([ -s "$t/models" ] && echo kept || echo dropped)" dropped
+# no bwrap in PATH: the turn is logged, but no explainer runs (fail closed)
+mkdir -p "$t/nobin"; for f in /usr/bin/* /bin/*; do b=$(basename "$f"); [ "$b" = bwrap ] || ln -sf "$f" "$t/nobin/$b" 2>/dev/null; done
+ln -sf "$(readlink -f "$(command -v jq)")" "$t/nobin/jq"   # jq may be a mise shim, not under /usr/bin
+printf '{"type":"user","message":{"role":"user","content":"ask without a box"}}' >"$t/tr.jsonl"
+jq -n --arg tp "$t/tr.jsonl" --arg r "$long" --arg s s7 '{transcript_path:$tp, cwd:"/x", session_id:$s, last_assistant_message:$r}' >"$t/in.json"
+rm -f "$t/models" "$t/run.log"
+PATH="$t/bin:$t/nobin" XDG_STATE_HOME="$s" VISUAL_EXPLAINER_OUTPUT_DIR="$s/out" EXPLAIN_BG=1 "$H/explain.sh" "$t/in.json" >"$t/out" 2>&1
+check "no bwrap, explainer skipped" "$([ -f "$t/models" ] && echo ran || echo skipped)" skipped
+check "no bwrap, ERROR logged"     "$(grep -c 'ERROR bwrap missing' "$t/run.log")" 1
 printf '#!/bin/sh\ncat >"%s/runs/stdin"; printf "%%s\\n" "$@" >"%s/runs/args"; [ -f "%s/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1\n' "$t" "$t" "$t" >"$t/bin/pi"
 # comment line, blank line, end-of-line comment, and a last line with no newline
 printf '# comment\nm4-l minimax/MiniMax-M4:low   # note\n\nqwen4 qwen-token-plan/qwen4-max-preview' >"$t/models"; rm -f "$t/ok"

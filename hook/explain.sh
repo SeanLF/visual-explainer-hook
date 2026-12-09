@@ -73,7 +73,7 @@ for doc in SKILL.md references/{style-guide,kit,motion}.md; do
 mkdir -p "$D/runs" "$OUT" "$HOME/.pi"
 box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/runs" "$D/runs"
   --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
-command -v bwrap >/dev/null || { box=(); echo "$(date -Is) ERROR bwrap missing: explainer writes are not confined" >>"$D/run.log"; }
+command -v bwrap >/dev/null || { echo "$(date -Is) ERROR bwrap missing: explainer skipped (fail closed)" >>"$D/run.log"; exit 0; }
 # Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
 sys+=(--append-system-prompt "Write the page in the language of the agent's replies in the log, even though these instructions are in English.")
 
@@ -111,7 +111,7 @@ explain() {
        input: (map(.input) | add), cacheRead: (map(.cacheRead) | add), output: (map(.output) | add)}' "$J" >>"$D/usage.log"
   if [ -f "$OUT/$page.src.html" ]; then
     # No --open here: render opens even a page that failed its visual check, so a repaired page opened twice.
-    out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); ok=$?
+    out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" --no-models 2>&1); ok=$?
     # A malformed kit link (e.g. data-ve-kit">) renders "as given": no kit CSS, no visual check, exit 0. Repair it too.
     # A skipped check (no playwright, no browser) is no pass (HISTORY mistake 6); the explainer cannot fix it, so log it.
     grep -q 'Visual check skipped' <<<"$out" && echo "ERROR visual check skipped: $page"
@@ -126,7 +126,7 @@ explain() {
       printf 'The script checked the page at %s and found these problems:\n%s\nFix every problem listed above: edit those parts of the file, or write it whole. The script renders and checks it again. Then reply: done\n' \
           "$OUT/$page.src.html" "$(grep -v 'Look at:' <<<"$out")" \
         | "${box[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files "${sys[@]}" --session "$J" >/dev/null 2>&1
-      out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); }
+      out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" --no-models 2>&1); }
     echo "$out"
     # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does.
     # Only the models file's first line opens its page; the other lines still run and log (data collection).
