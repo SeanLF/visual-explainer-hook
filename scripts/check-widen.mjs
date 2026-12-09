@@ -20,6 +20,9 @@ const file = join(dir, "page.html");
 writeFileSync(file, html);
 const gridFile = join(dir, "grid.html");
 writeFileSync(gridFile, grid);
+const badnav = renderPage(page(`<nav class="ve-toc"><div><a href="#missing-sec">Go</a></div><span class="pos"></span></nav><figure><ve-flow label="Run">${nodes}</ve-flow></figure>`)).html;
+const badnavFile = join(dir, "badnav.html");
+writeFileSync(badnavFile, badnav);
 const browser = await chromium.launch();
 try {
   const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -35,6 +38,14 @@ try {
   await tab.goto(pathToFileURL(gridFile).href, { waitUntil: "load" });
   const [a, b] = await tab.evaluate(() => [...document.querySelectorAll("main .frame")].map((f) => { const r = f.getBoundingClientRect(); return [r.left, r.right]; }));
   assert.ok(a[1] <= b[0], `frames in grid cells overlap: ${a[1]} > ${b[0]}`);
+  // a nav link to a missing section is reported as a console error and that nav is skipped, so the rest of kit.js (widen, ready) still runs
+  const errors = [];
+  tab.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await tab.goto(pathToFileURL(badnavFile).href, { waitUntil: "load" });
+  assert.equal(await tab.evaluate(() => document.documentElement.dataset.veKit), "ready", "kit.js died on a bad nav link");
+  assert.ok(errors.some((e) => e.includes("the section nav links to #missing-sec")), "the bad nav link was not reported as an error");
+  for (const [scroll, client] of await tab.evaluate(() => [...document.querySelectorAll("main .frame")].map((f) => [f.scrollWidth, f.clientWidth])))
+    assert.ok(scroll <= client, `frame scrolls sideways after a bad nav link: ${scroll} > ${client}`);
   console.log(`Widen check passed: ${frames.length} frame(s), drawn ${Math.round(widest)} px wide, no sideways scroll`);
 } finally {
   await browser.close();
