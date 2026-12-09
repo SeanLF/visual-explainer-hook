@@ -13,11 +13,11 @@ export VISUAL_EXPLAINER_WIDTHS=1280   # pages open on the desktop: no 390px phon
 # Linux and macOS (HISTORY decision 36): macOS has no setsid, flock, xdg-open or `date -I`; perl (in its base system)
 # stands in for the first two, `open` for xdg-open.
 detach() { if command -v setsid >/dev/null; then setsid -f "$@"; else   # new session, so session exit does not kill us
-  perl -MPOSIX=setsid -e 'fork and exit; setsid; exec @ARGV or die "exec $ARGV[0]: $!\n"' -- "$@"; fi; }
+  perl -MPOSIX=setsid -e 'fork and exit; setsid; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n"' -- "$@"; fi; }
 locked() { if command -v flock >/dev/null; then flock "$@"; else   # locked <lockfile> cmd...; $^F keeps the lock fd across exec
-  perl -MFcntl=:flock -e '$^F = 255; open my $l, ">>", shift or die "$!\n"; flock $l, LOCK_EX or die "$!\n"; exec @ARGV or die "$!\n"' -- "$@"; fi; }
+  perl -MFcntl=:flock -e '$^F = 255; open my $l, ">>", shift or die "$!\n"; flock $l, LOCK_EX or die "$!\n"; exec { $ARGV[0] } @ARGV or die "$!\n"' -- "$@"; fi; }   # exec {…}: never via sh
 now() { date +%FT%T%z | sed -E 's/([0-9]{2})$/:\1/'; }   # = GNU `date -Is`
-opener=$(command -v xdg-open || echo open)   # xdg-open: Linux (on WSL the wslview wrapper); open: macOS
+opener=xdg-open; [ "$(uname)" = Darwin ] && opener=open   # xdg-open: Linux (on WSL the wslview wrapper); Linux `open` is openvt
 
 # Foreground: grab the hook JSON and detach, so Claude never waits and session exit does not kill us.
 if [ -z "${EXPLAIN_BG:-}" ]; then
@@ -84,13 +84,16 @@ if command -v bwrap >/dev/null; then
   box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/runs" "$D/runs"
     --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
 elif command -v sandbox-exec >/dev/null; then
-  # macOS has no overlay: every write is denied but those to runs/, the page dir and a per-run scratch dir, which is
-  # TMPDIR and holds a throwaway copy of the pi profile (pi writes lock files there); see explain(). The profile
-  # matches real paths (/tmp is /private/tmp), hence readlink -f.
+  # macOS has no overlay: every write is denied but those to runs/, the page dir and a scratch dir per pi call, which is
+  # TMPDIR and holds a throwaway copy of the pi profile (pi writes lock files there); see explain(). The data dir and
+  # ~/.pi stay denied even inside a page dir that holds them (the last matching rule wins), and no tty is writable (the
+  # run has none; open terminals would take escape codes). The profile matches real paths (/tmp is /private/tmp).
   box=(sandbox-exec -p '(version 1) (allow default) (deny file-write*)
     (allow file-write* (subpath (param "OUT")) (subpath (param "RUNS")) (subpath (param "TMP"))
-      (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/") (regex #"^/dev/ttys"))'
-    -D "OUT=$(readlink -f "$OUT")" -D "RUNS=$(readlink -f "$D/runs")")
+      (literal "/dev/null") (regex #"^/dev/fd/"))
+    (deny file-write* (subpath (param "D")) (subpath (param "PI")))
+    (allow file-write* (subpath (param "RUNS")))'
+    -D "OUT=$(readlink -f "$OUT")" -D "RUNS=$(readlink -f "$D/runs")" -D "D=$(readlink -f "$D")" -D "PI=$(readlink -f "$HOME/.pi")")
 else echo "$(now) ERROR no sandbox (bwrap or sandbox-exec): explainer skipped (fail closed)" >>"$D/run.log"; exit 0; fi
 # Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
 sys+=(--append-system-prompt "Write the page in the language of the agent's replies in the log, even though these instructions are in English.")
@@ -106,9 +109,13 @@ first=${c%%:*}
 explain() {
   local tag=$1 model=$2; shift 2
   local page="$id-$tag" J="$D/runs/$id-$tag.jsonl" res agent=$D/pi-agent tmp= jail=("${box[@]}")
-  if [ "${box[0]}" = sandbox-exec ]; then   # macOS: the run's scratch dir stands in for bwrap's throwaway layers
-    tmp=$(readlink -f "$(mktemp -d)"); cp -RL "$D/pi-agent" "$tmp/"; agent=$tmp/pi-agent   # -L: a copy, not the shared catalog
-    jail=(env TMPDIR="$tmp" "${box[@]}" -D "TMP=$tmp"); fi
+  if [ "${box[0]}" = sandbox-exec ]; then   # macOS: a scratch dir stands in for bwrap's throwaway layers
+    tmp=$(readlink -f "$(mktemp -d)"); agent=$tmp/pi-agent; jail=(env TMPDIR="$tmp" "${box[@]}" -D "TMP=$tmp")
+    trap "rm -rf '$tmp'" EXIT; trap 'exit 1' HUP INT TERM; fi   # expanded now (local is gone at exit); it may hold keys
+  # A fresh profile copy before each pi call, as bwrap gives each call a fresh layer: a first call must not plant a
+  # `!command` key in models.json for the repair call to run. -L: a copy, not the shared catalog.
+  fresh() { [ -z "$tmp" ] || { rm -rf "$tmp" && mkdir -m 700 "$tmp" && cp -RL "$D/pi-agent" "$tmp/"; }; }
+  fresh
   # Stateless: every run is a fresh pi session (this run's file, which status.sh and stats.sh read) holding the whole
   # segment of the log, so the explainer never sees its own earlier page sources. It copied them (ds4.1f-off drew
   # hand-made SVG on 90% of pages after one, 8% after none), and they grew each request to ~160k tokens (now ~43k).
@@ -146,14 +153,13 @@ explain() {
       # edit lets a small fix skip rewriting the whole page (HISTORY decision 19).
       printf 'The script checked the page at %s and found these problems:\n%s\nFix every problem listed above: edit those parts of the file, or write it whole. The script renders and checks it again. Then reply: done\n' \
           "$OUT/$page.src.html" "$(grep -v 'Look at:' <<<"$out")" \
-        | "${jail[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files --agent-dir "$agent" "${sys[@]}" --session "$J" >/dev/null 2>&1
+        | { fresh; "${jail[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files --agent-dir "$agent" "${sys[@]}" --session "$J" >/dev/null 2>&1; }
       out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" --no-models 2>&1); }
     echo "$out"
     # Detached, as render's own --open does. Only the models file's first line opens its page; the other lines still
     # run and log (data collection).
     [ "$tag" = "$show_tag" ] && [ -f "$OUT/$page.html" ] && detach "$opener" "$OUT/$page.html" >/dev/null 2>&1
   fi
-  [ -n "$tmp" ] && rm -rf "$tmp"
   # The log is in $L already: keep its line range here, not a copy, or run files grow with the square of the turns.
   jq -c --arg r "<log> lines ${first:-1}-$end of $L </log>" 'if .type=="message" and .message.role=="user" and (.message.content[0].text // "" | startswith("<log>"))
     then .message.content[0].text |= ($r + (split("</log>") | last)) else . end' "$J" >"$J.tmp" && mv "$J.tmp" "$J"

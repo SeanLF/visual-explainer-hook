@@ -15,7 +15,7 @@ if [ -f "$t/page" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1
   [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
 [ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
 EOF
-chmod +x "$t/bin/pi"; printf '#!/bin/sh\necho "$@" >>"%s/opens"\n' "$t" >"$t/bin/xdg-open"; chmod +x "$t/bin/xdg-open"   # no browser in a test; records each page that would open
+chmod +x "$t/bin/pi"; for o in xdg-open open; do printf '#!/bin/sh\necho "$@" >>"%s/opens"\n' "$t" >"$t/bin/$o"; chmod +x "$t/bin/$o"; done   # no browser in a test (open: macOS); records each page that would open
 fails=0; sid=s1
 # run <name> <prompt> <reply> [extra transcript line]  -> prints the entry count delta in logs/$sid.md
 run() {
@@ -23,7 +23,7 @@ run() {
   [ -n "${4:-}" ] && printf '%s\n' "$4" >>"$t/tr.jsonl"
   jq -n --arg tp "$t/tr.jsonl" --arg r "$3" --arg s "$sid" '{transcript_path:$tp, cwd:"/x", session_id:$s, last_assistant_message:$r}' >"$t/in.json"
   before=$(grep -c '^## turn-' "$t/logs/$sid.md" 2>/dev/null); before=${before:-0}
-  PATH="$t/bin:$PATH" XDG_STATE_HOME="$s" VISUAL_EXPLAINER_OUTPUT_DIR="$s/out" EXPLAIN_BG=1 "$H/explain.sh" "$t/in.json" >"$t/out" 2>&1
+  PATH="$t/bin:$PATH" XDG_STATE_HOME="$s" VISUAL_EXPLAINER_OUTPUT_DIR="${out:-$s/out}" EXPLAIN_BG=1 "$H/explain.sh" "$t/in.json" >"$t/out" 2>&1
   after=$(grep -c '^## turn-' "$t/logs/$sid.md" 2>/dev/null); echo $(( ${after:-0} - before ))
 }
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got $2, want $3)"; fails=$((fails+1)); fi; }
@@ -66,10 +66,15 @@ check "run file keeps a line range, not the log" "$(jq -r 'select(.type=="messag
 sid=s6; rm -f "$s/pwned"; touch "$t/modelpage"; run modelpage 'draw a state machine' "$long" >/dev/null; rm -f "$t/modelpage"
 check "model script never runs"    "$([ -f "$s/pwned" ] && echo ran || echo not-run)" not-run
 check "model refused in both renders" "$(( $(grep -c 'models run only' "$t/out") >= 2 ))" 1
-# the box: a write outside runs/ and the page dir does not survive (the stub appends to the models file)
-printf '#!/bin/sh\necho injected >>"%s/models"; echo SKIP\n' "$t" >"$t/bin/pi"; rm -f "$t/models"
+# the box: a write outside runs/ and the page dir does not survive (the stub appends to the models file and the pi profile),
+# not even with a page dir that holds the data dir; and no scratch dir (a profile copy, maybe with keys) is left behind
+printf '#!/bin/sh\necho injected >>"%s/models"; echo injected >>"%s/pi-agent/models.json"; echo SKIP\n' "$t" "$t" >"$t/bin/pi"; rm -f "$t/models"
+left() { ls -d "${TMPDIR:-/tmp}"/tmp.*/pi-agent 2>/dev/null | wc -l | tr -d ' '; }; l0=$(left)
 sid=s5; run boxed 'try to write outside' "$long" >/dev/null
-check "box drops writes outside"    "$([ -s "$t/models" ] && echo kept || echo dropped)" dropped
+check "box drops writes outside"    "$([ -s "$t/models" ] && echo kept || echo dropped)$(cat "$t/pi-agent/models.json" 2>/dev/null | grep -c injected)" dropped0
+out=$s; run boxed2 'try with the page dir above the data dir' "$long" >/dev/null; out=
+check "box holds under a wide page dir" "$([ -s "$t/models" ] && echo kept || echo dropped)$(cat "$t/pi-agent/models.json" 2>/dev/null | grep -c injected)" dropped0
+check "no scratch dir left behind"  "$(left)" "$l0"
 # no sandbox (bwrap, sandbox-exec) in PATH: the turn is logged, but no explainer runs (fail closed)
 mkdir -p "$t/nobin"; for f in /usr/bin/* /bin/*; do b=$(basename "$f"); [ "$b" = bwrap ] || [ "$b" = sandbox-exec ] || ln -sf "$f" "$t/nobin/$b" 2>/dev/null; done
 ln -sf "$(readlink -f "$(command -v jq)")" "$t/nobin/jq"   # jq may be a mise shim, not under /usr/bin
