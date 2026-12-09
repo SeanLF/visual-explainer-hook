@@ -39,6 +39,7 @@ const route = (nodes, edges = "") => renderPage(page(`<figure><ve-flow label="l"
 const tree = route('<ve-node id="p" at="1 2">P</ve-node><ve-node id="a" at="2 1">A</ve-node><ve-node id="b" at="2 2">B</ve-node>', '<ve-edge from="p" to="a"/><ve-edge from="p" to="b"/>');
 assert.deepEqual(tree.warnings, []);
 assert.match(tree.html, /d="M86 136V48H280"/); // up out of P, then right into A, clear of B
+assert.deepEqual(route('<ve-node id="a" at="1 1">A</ve-node>', '<ve-edge from="a" to="a" label="retry"/>').errors, ['line 2 <ve-edge>: an arrow from "a" to itself cannot be drawn; remove it']);
 const block = route('<ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 2">B</ve-node><ve-node id="c" at="2 1">C</ve-node><ve-node id="d" at="1 2">D</ve-node>', '<ve-edge from="a" to="b"/>');
 assert.deepEqual(block.warnings, []);
 assert.match(block.html, /d="M156 48H218V168H280"/); // both turns blocked: across in the empty gap beside B's column
