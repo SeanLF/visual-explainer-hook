@@ -32,7 +32,7 @@ main turn ends
               → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
               → the script renders: node kit/render.mjs <src>, whose visual check (headless Chromium) flags overlapping, overflowing, or tiny labels (at 1280px only: VISUAL_EXPLAINER_WIDTHS=1280)
               → if render fails: its ✗ lines go to run.log ("first render …"), ONE repair round in the same session (tools write,edit), render again
-              → the final page opens once (xdg-open, the wslview wrapper); "→ page: <file> | <title>" goes into the session log
+              → the first line's page opens once (xdg-open, the wslview wrapper), the other lines only log; "→ page: <file> | <title>" goes into the session log
 ```
 
 ## Where things live
@@ -92,5 +92,5 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - `last_assistant_message` holds only the main agent's **last** text block; text written between tool calls is lost.
 - Different sessions run in parallel: a burst of quick turns starts one pi process per model line per session, and tabs can open out of order.
 - A turn started by a background-task notification is logged with the `<task-notification>` text as its prompt; every `claude -p` run also fires the hook.
-- A problem can survive the one repair round. A source error leaves only `.src.html` and no page; a visual `✗` still writes and opens the page.
+- A problem can survive the one repair round. A source error leaves only `.src.html` and no page; a visual `✗` still writes the page (and opens it, on the models file's first line).
 - `status.sh` and `stats.sh` cannot tell a still-running run from a dead one (`stats.sh` counts both as running); `runs/` and `logs/` grow without pruning.

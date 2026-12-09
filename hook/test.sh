@@ -13,7 +13,7 @@ if [ -f "$t/page" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1
   [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
 [ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
 EOF
-chmod +x "$t/bin/pi"; printf '#!/bin/sh\n' >"$t/bin/xdg-open"; chmod +x "$t/bin/xdg-open"   # no browser in a test
+chmod +x "$t/bin/pi"; printf '#!/bin/sh\necho "$@" >>"%s/opens"\n' "$t" >"$t/bin/xdg-open"; chmod +x "$t/bin/xdg-open"   # no browser in a test; records each page that would open
 fails=0; sid=s1
 # run <name> <prompt> <reply> [extra transcript line]  -> prints the entry count delta in logs/$sid.md
 run() {
@@ -58,6 +58,7 @@ check "repair lists the problems"   "$(head -c 27 "$t/runs/stdin")" "The script 
 check "repair in the same session"  "$(grep -A1 -x -e --session "$t/runs/calls" | grep -v -x -e --session -e -- | uniq | wc -l)" 1
 touch "$t/ok"; run next 'ask after the page' "$long" >/dev/null; rm -f "$t/ok"
 check "page lines reach the next run" "$(grep -c '^→ page: ' "$t/runs/stdin")" 1
+check "only the shown line opens its page" "$(grep -c . "$t/opens")" 1
 check "run file keeps a line range, not the log" "$(jq -r 'select(.type=="message" and .message.role=="user") | .message.content[0].text | select(startswith("<log>")) | startswith("<log> lines ")' "$t"/runs/turn-*.jsonl | sort -u | tr -d "\n")" true
 # the box: a write outside runs/ and the page dir does not survive (the stub appends to the models file)
 printf '#!/bin/sh\necho injected >>"%s/models"; echo SKIP\n' "$t" >"$t/bin/pi"; rm -f "$t/models"
@@ -69,4 +70,18 @@ printf '# comment\nm4-l minimax/MiniMax-M4:low   # note\n\nqwen4 qwen-token-plan
 run models 'ask with a models file' "$long" >/dev/null
 check "models file runs each line"  "$(grep -c 'Error: stub pi failed' "$t/out")" 2
 check "end-of-line comment ignored" "$(grep -c 'not found' "$t/out")" 0
+# two lines both draw pages: only the first line's page opens (the stub reads stdin to its own temp file, so the parallel lines do not race)
+cat >"$t/bin/pi" <<EOF
+#!/bin/sh
+s=\$(mktemp); cat >"\$s"
+if [ -f "$t/page" ]; then p=\$(sed -n 's/^Page source: \([^ ]*\.src\.html\).*/\1/p' "\$s")
+  [ -n "\$p" ] && echo '<!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>' >"\$p"; echo done; exit 0; fi
+[ -f "$t/ok" ] && { echo SKIP; exit 0; }; echo "Error: stub pi failed"; exit 1
+EOF
+chmod +x "$t/bin/pi"
+printf '# comment\nm4-l minimax/MiniMax-M4:low\nqwen4 qwen-token-plan/qwen4-max-preview\n' >"$t/models"; rm -f "$t/ok" "$t/opens"; touch "$t/page"
+run bothopen 'ask with two pages' "$long" >/dev/null; rm -f "$t/page"
+check "two pages, one opens" "$(grep -c . "$t/opens")" 1
+check "opened page is the first line's" "$(grep -c -- '-m4-l' "$t/opens")" 1
+check "second line's page stays closed" "$(grep -c 'qwen4' "$t/opens")" 0
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -128,8 +128,9 @@ explain() {
         | "${box[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files "${sys[@]}" --session "$J" >/dev/null 2>&1
       out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" 2>&1); }
     echo "$out"
-    # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does
-    [ -f "$OUT/$page.html" ] && setsid -f xdg-open "$OUT/$page.html" >/dev/null 2>&1
+    # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does.
+    # Only the models file's first line opens its page; the other lines still run and log (data collection).
+    [ "$tag" = "$show_tag" ] && [ -f "$OUT/$page.html" ] && setsid -f xdg-open "$OUT/$page.html" >/dev/null 2>&1
   fi
   # The log is in $L already: keep its line range here, not a copy, or run files grow with the square of the turns.
   jq -c --arg r "<log> lines ${first:-1}-$end of $L </log>" 'if .type=="message" and .message.role=="user" and (.message.content[0].text // "" | startswith("<log>"))
@@ -142,12 +143,14 @@ explain() {
 # Models to run: $D/models, one `<tag> <model> [runner...]` per line, # comments (README "Models").
 # No file = ds4.1f-off (user's call, 2026-12-04): DeepSeek with thinking really off (pi-agent maps off to none, HISTORY mistake 13).
 if [ -f "$D/models" ]; then
+  show_tag=$(awk '!/^[[:space:]]*#/ && NF {print $1; exit}' "$D/models")   # first line's page is the one that opens
   # shortcut: runner is split on spaces (no quoting), enough for a script path such as hook/agy.sh
   while read -r tag model runner || [ -n "$tag" ]; do   # || : keep a last line that has no newline
     runner=${runner%%#*}   # an end-of-line comment is not part of the runner
     [[ -z $tag || $tag == \#* ]] || explain "$tag" "$model" $runner </dev/null &
   done <"$D/models"
 else
+  show_tag=ds4.1f-off
   explain ds4.1f-off qwen-token-plan/deepseek-v4.1-flash-1017:off &
 fi
 wait
