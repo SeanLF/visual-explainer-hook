@@ -147,7 +147,7 @@ const widen = () => {
     if (extra > 0) need.set(top, Math.max(need.get(top) || 0, extra));
   }
   for (const [f, extra] of need) {
-    const box = (f.closest('figure') || f).getBoundingClientRect(), main = f.closest('main'), pad = parseFloat(getComputedStyle(main).paddingLeft) * 2;
+    const box = f.getBoundingClientRect(), main = f.closest('main'), pad = parseFloat(getComputedStyle(main).paddingLeft) * 2;
     if (box.width < main.clientWidth - pad - 1) continue;
     let left = Math.min(extra / 2, Math.max(0, box.left - gap));
     const right = Math.min(extra - left, Math.max(0, vw - box.right - gap));

@@ -12,10 +12,14 @@ const page = (body) => `<!doctype html><html lang="en"><head><title>t</title><li
 const nodes = Array.from({ length: 5 }, (_, i) => `<ve-node id="n${i + 1}" at="${i + 1} 1">Box ${i + 1}</ve-node>`).join("");
 const { errors, html } = renderPage(page(`<figure><ve-flow label="Run">${nodes}</ve-flow></figure>`));
 assert.deepEqual(errors, []);
+// two wide drawings side by side in a grid inside one full-column figure: each stays in its cell (scrolls) instead of widening over the other
+const grid = renderPage(page(`<style>.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }</style><figure><div class="two"><div><ve-flow label="A">${nodes}</ve-flow></div><div><ve-flow label="B">${nodes}</ve-flow></div></div></figure>`)).html;
 
 const dir = mkdtempSync(join(tmpdir(), "ve-widen-"));
 const file = join(dir, "page.html");
 writeFileSync(file, html);
+const gridFile = join(dir, "grid.html");
+writeFileSync(gridFile, grid);
 const browser = await chromium.launch();
 try {
   const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -28,6 +32,9 @@ try {
   assert.ok(frames.length > 0, "no main .frame on the page");
   for (const [scroll, client] of frames) assert.ok(scroll <= client, `frame scrolls sideways: ${scroll} > ${client}`);
   assert.ok(sideways <= 0, `document scrolls sideways by ${sideways} px`);
+  await tab.goto(pathToFileURL(gridFile).href, { waitUntil: "load" });
+  const [a, b] = await tab.evaluate(() => [...document.querySelectorAll("main .frame")].map((f) => { const r = f.getBoundingClientRect(); return [r.left, r.right]; }));
+  assert.ok(a[1] <= b[0], `frames in grid cells overlap: ${a[1]} > ${b[0]}`);
   console.log(`Widen check passed: ${frames.length} frame(s), drawn ${Math.round(widest)} px wide, no sideways scroll`);
 } finally {
   await browser.close();
