@@ -37,8 +37,8 @@ prompt=$(jq -c 'select((.type=="user" and (.isMeta|not) and (.isCompactSummary|n
   | (map(has("p")) | rindex(true)) as $i
   | if $i == null then "" else [.[$i:][] | .p // "(added mid-turn) \(.q)"] | join("\n\n") end')
 
-# Stage 1 (free): stray Enter, slash command. No reply-length rule: short parent replies are the goal,
-# so whether a turn deserves a page is left to the model (SKIP).
+# Stage 1 (free): stray Enter, slash command. No reply-length rule: whether a turn deserves a page is left
+# to the model (SKIP).
 [ ${#prompt} -lt 5 ] && exit 0
 case "$prompt" in "<command-"*|/*) exit 0 ;; esac
 

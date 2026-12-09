@@ -7,11 +7,11 @@ Status: **pilot POC since 2026-11-14, live on one machine.** Why it is shaped th
 ## Why use it
 
 - **Each finished turn becomes a page you can read** (or a SKIP when there is nothing to show), drawn with visual-explainer (VE), while the main agent does no extra work: the hand-off costs it zero tokens and no context (the hook takes the reply from `last_assistant_message` and the prompt from the transcript on disk).
-- **The main agent spends nothing on the pages.** A separate, cheaper model draws them, so the main agent's tokens and quota go to the work itself. Shorter main replies, the hoped-for bigger saving, are stage 3: on hold, since a replay found they cost page quality ([HISTORY.md](HISTORY.md) open item 4).
+- **The main agent spends nothing on the pages.** A separate, cheaper model draws them, so the main agent's tokens and quota go to the work itself.
 - **A testbed for instruction changes.** Several models and effort levels explain the same real turns side by side (one line each in the models file; `stats.sh` compares them), so after a change to the explainer's instructions (`contract.md`, the VE docs) you see how each model and effort handles it.
 - **The explainer has one job:** help the user understand the latest turn, quickly, with one VE page.
 
-What no similar project combined when this started: one persistent explainer conversation per session, a semantic SKIP, an explainer on a different, cheaper model, and offloading so the main replies can shrink.
+What no similar project combined when this started: one persistent explainer conversation per session, a semantic SKIP, and an explainer on a different, cheaper model.
 
 ## How it works
 
