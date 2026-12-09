@@ -190,7 +190,7 @@ same("diff page: errors", renderPage(diff, { root }).errors, [
   'line 13 <script>: the walk reached playing-loud, which is not drawn; add <ve-node id="playing-loud">',
   "line 11 <ve-node#muted>: muted is drawn, but no path from init reaches it",
 ]);
-same("models off", renderPage(page("player"), { root, models: false }).errors, ["line 12 <script>: models run only when the MCP server starts with VISUAL_EXPLAINER_RUN_MODELS=1"]);
+same("models off", renderPage(page("player"), { root, models: false }).errors, ["line 12 <script>: models run only when the host allows them (the MCP server with VISUAL_EXPLAINER_RUN_MODELS=1, the CLI unless --no-models)"]);
 const twoCaptions = page("player").replace("</ve-flow>", '</ve-flow>\n    <div class="ve-player"><ol class="ve-cap"><li data-n="1/2">a</li><li data-n="2/2">b</li></ol></div>');
 same("caption count", renderPage(twoCaptions, { root }).errors.map((e) => e.split(" (")[0]), ["line 30 <li>: the walk replays in 5 steps"]);
 const flowSrc = page("player").match(/<ve-flow[\s\S]*?<\/ve-flow>/)[0];

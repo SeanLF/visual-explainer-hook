@@ -280,7 +280,7 @@ async function main() {
   const value = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const input = argv.find((a, i) => !a.startsWith("-") && !["-o", "--root"].includes(argv[i - 1]));
   if (!input) {
-    console.error("usage: node render.mjs page.src.html [-o page.html] [--root <repo>] [--lint] [--open] [--no-check]");
+    console.error("usage: node render.mjs page.src.html [-o page.html] [--root <repo>] [--lint] [--open] [--no-check] [--no-models]");
     process.exit(2);
   }
   const output = value("-o") ?? (/\.src\.html?$/i.test(input) ? input.replace(/\.src(\.html?)$/i, "$1") : null);
@@ -290,7 +290,7 @@ async function main() {
   }
   const source = readFileSync(input, "utf8");
   const root = value("--root") ?? process.cwd();
-  const result = hasPlan(source) ? renderPlan(source, { root }) : renderPage(source, { root });
+  const result = hasPlan(source) ? renderPlan(source, { root, models: !flag("--no-models") }) : renderPage(source, { root, models: !flag("--no-models") });
   const summary = result.summary ?? (result.kit ? "kit inlined" : "no kit marker; written as given");
   for (const w of result.warnings) console.log(`  ⚠ ${w}`);
   for (const e of result.errors) console.log(`  ✗ ${e}`);
