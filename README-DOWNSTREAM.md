@@ -65,7 +65,8 @@ When an upstream PR candidate lands upstream, drop our line during the rebase an
 ## Setup on a new machine
 
 - Repo root: `pnpm install -D --config.auto-install-peers=false --config.lockfile=false` (playwright-core only, for render's visual check), then `pnpm exec playwright-core install chromium-headless-shell`.
-- Install `bwrap` (bubblewrap): without it the hook fails closed — the turn is logged, no explainer runs, and an `ERROR` line lands in `run.log`.
+- Linux: install `bwrap` (bubblewrap with `--overlay-src`/`--tmp-overlay`: 0.12 works, Debian bookworm's 0.8 does not). macOS 12.3+ needs nothing extra: the box is the built-in `sandbox-exec`, and perl stands in for `setsid` and `flock`. Without a box the hook fails closed — the turn is logged, no explainer runs, and an `ERROR` line lands in `run.log`.
+- `jq` and `node`; `hook/stats.sh` needs bash 4+ (`declare -A`), so on macOS a Homebrew bash first in PATH.
 - Point the Claude Code `Stop` hook at `hook/explain.sh`. Data dir: `${XDG_STATE_HOME:-~/.local/state}/visual-explainer-hook`; pages: `$VISUAL_EXPLAINER_OUTPUT_DIR` (default `~/.agents/diagrams`), set in the settings `env`.
 - Give the explainer its pi profile, `<data dir>/pi-agent/`: `models.json` copied from `~/.pi/agent` (keys as `!creds run pi -- printenv <KEY>` commands, never values; for DeepSeek a `modelOverrides` `thinkingLevelMap` that maps off to none, hook/HISTORY.md mistake 13), `settings.json` `{"hideThinkingBlock": true}`, and `models-store.json` as a symlink to `~/.pi/agent/models-store.json` (the sandbox drops pi's writes, so a copy of the catalog never learns new models). Without it every pi run fails on a missing provider.
 - Runtime data holds conversation logs: keep it outside this public repo.

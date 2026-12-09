@@ -10,11 +10,20 @@ OUT=${VISUAL_EXPLAINER_OUTPUT_DIR:-$HOME/.agents/diagrams}   # pages: upstream's
 VE=$H/../plugins/visual-explainer   # this fork's VE, whose docs put auto-layout figures first
 export VISUAL_EXPLAINER_WIDTHS=1280   # pages open on the desktop: no 390px phone pass in the visual check (HISTORY decision 19)
 
+# Linux and macOS (HISTORY decision 36): macOS has no setsid, flock, xdg-open or `date -I`; perl (in its base system)
+# stands in for the first two, `open` for xdg-open.
+detach() { if command -v setsid >/dev/null; then setsid -f "$@"; else   # new session, so session exit does not kill us
+  perl -MPOSIX=setsid -e 'fork and exit; setsid; exec @ARGV or die "exec $ARGV[0]: $!\n"' -- "$@"; fi; }
+locked() { if command -v flock >/dev/null; then flock "$@"; else   # locked <lockfile> cmd...; $^F keeps the lock fd across exec
+  perl -MFcntl=:flock -e '$^F = 255; open my $l, ">>", shift or die "$!\n"; flock $l, LOCK_EX or die "$!\n"; exec @ARGV or die "$!\n"' -- "$@"; fi; }
+now() { date +%FT%T%z | sed -E 's/([0-9]{2})$/:\1/'; }   # = GNU `date -Is`
+opener=$(command -v xdg-open || echo open)   # xdg-open: Linux (on WSL the wslview wrapper); open: macOS
+
 # Foreground: grab the hook JSON and detach, so Claude never waits and session exit does not kill us.
 if [ -z "${EXPLAIN_BG:-}" ]; then
   mkdir -p "$D" "$OUT"
   f=$(mktemp "$D/in.XXXXXX"); cat >"$f"
-  EXPLAIN_BG=1 setsid -f "$0" "$f" >>"$D/run.log" 2>&1 </dev/null
+  EXPLAIN_BG=1 detach "$0" "$f" >>"$D/run.log" 2>&1 </dev/null
   exit 0
 fi
 
@@ -48,7 +57,7 @@ mask() { sed -E 's/sk-[A-Za-z0-9_-]{16,}/sk-***/g; s/(ghp|gho|ghs|github_pat)_[A
   s/[A-Za-z0-9+\/]{40,}={0,2}/[redacted]/g'; }
 
 id="turn-$(date +%Y%m%d-%H%M%S)-$$"
-append() { { flock 9; cat >>"$L"; wc -l <"$L"; } 9>"$D/.lock"; }   # prints the log's new last line number
+append() { locked "$D/.lock" sh -c 'cat >>"$1"; wc -l <"$1" | tr -d " "' sh "$L"; }   # prints the log's new last line number (BSD wc pads it)
 # Parent compacted (manual or auto, maybe mid-turn): copy its newest summary into the log once, before this
 # turn's entry, so ctx below can start where the parent's own context now starts.
 cs=$(jq -c 'select(.isCompactSummary == true and .uuid) | {u: .uuid, t: (.message.content
@@ -64,16 +73,25 @@ end=$(printf '\n## %s · %s\n### user\n%s\n### claude\n%s\n' "$id" "$cwd" "$(mas
 # with the kit, so diagrams, slides, video, plans, machines, themes and extras are out (HISTORY decisions 24, 26).
 # pi profile: the hook's own agent dir (models.json fetches keys from creds per request) and no extensions, so nothing
 # the user adds to ~/.pi/agent (packages, extensions, settings) reaches the explainer (HISTORY decision 25).
-sys=(--agent-dir "$D/pi-agent" --no-extensions --system-prompt "$(cat "$H/contract.md")" --no-skills)
+sys=(--no-extensions --system-prompt "$(cat "$H/contract.md")" --no-skills)
 for doc in SKILL.md references/{style-guide,kit,motion}.md; do
   sys+=(--append-system-prompt "$(printf '<doc path="%s">\n%s\n</doc>' "$VE/$doc" "$(cat "$VE/$doc")")"); done
-# The explainer runs in bwrap (bubblewrap): only its run files (runs/) and the page dir keep what it writes; the rest
+# The explainer runs in a box (Linux: bwrap; macOS: sandbox-exec): only its run files (runs/) and the page dir keep what it writes; the rest
 # of the data dir, ~/.pi and /tmp take writes in a throwaway layer (pi needs its lock files), so a line injected into
 # the models file, a runner or a pi extension never survives the run. A model once rewrote repo docs (M3, 2026-12-02).
 mkdir -p "$D/runs" "$OUT" "$HOME/.pi"
-box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/runs" "$D/runs"
-  --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
-command -v bwrap >/dev/null || { echo "$(date -Is) ERROR bwrap missing: explainer skipped (fail closed)" >>"$D/run.log"; exit 0; }
+if command -v bwrap >/dev/null; then
+  box=(bwrap --ro-bind / / --tmpfs /tmp --bind "$OUT" "$OUT" --overlay-src "$D" --tmp-overlay "$D" --bind "$D/runs" "$D/runs"
+    --overlay-src "$HOME/.pi" --tmp-overlay "$HOME/.pi" --dev /dev --proc /proc --)
+elif command -v sandbox-exec >/dev/null; then
+  # macOS has no overlay: every write is denied but those to runs/, the page dir and a per-run scratch dir, which is
+  # TMPDIR and holds a throwaway copy of the pi profile (pi writes lock files there); see explain(). The profile
+  # matches real paths (/tmp is /private/tmp), hence readlink -f.
+  box=(sandbox-exec -p '(version 1) (allow default) (deny file-write*)
+    (allow file-write* (subpath (param "OUT")) (subpath (param "RUNS")) (subpath (param "TMP"))
+      (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/") (regex #"^/dev/ttys"))'
+    -D "OUT=$(readlink -f "$OUT")" -D "RUNS=$(readlink -f "$D/runs")")
+else echo "$(now) ERROR no sandbox (bwrap or sandbox-exec): explainer skipped (fail closed)" >>"$D/run.log"; exit 0; fi
 # Last, after 36 KB of English docs: with no such line DeepSeek and M3 wrote English pages for a Korean log (2026-12-02).
 sys+=(--append-system-prompt "Write the page in the language of the agent's replies in the log, even though these instructions are in English.")
 
@@ -87,7 +105,10 @@ first=${c%%:*}
 # No bash tool: log text is untrusted input, so the explainer cannot run anything; this script renders.
 explain() {
   local tag=$1 model=$2; shift 2
-  local page="$id-$tag" J="$D/runs/$id-$tag.jsonl" res
+  local page="$id-$tag" J="$D/runs/$id-$tag.jsonl" res agent=$D/pi-agent tmp= jail=("${box[@]}")
+  if [ "${box[0]}" = sandbox-exec ]; then   # macOS: the run's scratch dir stands in for bwrap's throwaway layers
+    tmp=$(readlink -f "$(mktemp -d)"); cp -RL "$D/pi-agent" "$tmp/"; agent=$tmp/pi-agent   # -L: a copy, not the shared catalog
+    jail=(env TMPDIR="$tmp" "${box[@]}" -D "TMP=$tmp"); fi
   # Stateless: every run is a fresh pi session (this run's file, which status.sh and stats.sh read) holding the whole
   # segment of the log, so the explainer never sees its own earlier page sources. It copied them (ds4.1f-off drew
   # hand-made SVG on 90% of pages after one, 8% after none), and they grew each request to ~160k tokens (now ~43k).
@@ -100,7 +121,7 @@ explain() {
   # The format below is single-quoted: an apostrophe in its text breaks the live hook.
   res=$(printf '<log>\n%s\n</log>\n\nEntry: ## %s\nPage source: %s\n' \
       "$(sed -n "${first:-1},${end}p" "$L")" "$id" "$OUT/$page.src.html" \
-    | "${box[@]}" "$@" pi -p --model "$model" --tools write --no-context-files "${sys[@]}" --session "$J" 2>&1 | tail -1)
+    | "${jail[@]}" "$@" pi -p --model "$model" --tools write --no-context-files --agent-dir "$agent" "${sys[@]}" --session "$J" 2>&1 | tail -1)
   # pi runs a level the provider hides as the next one up, silently (HISTORY mistake 13): log it, never trust the suffix
   local want=${model##*:} got; [ "$want" = "$model" ] && want=
   got=$(jq -r 'select(.type=="thinking_level_change") | .thinkingLevel' "$J" 2>/dev/null | tail -1)
@@ -125,17 +146,18 @@ explain() {
       # edit lets a small fix skip rewriting the whole page (HISTORY decision 19).
       printf 'The script checked the page at %s and found these problems:\n%s\nFix every problem listed above: edit those parts of the file, or write it whole. The script renders and checks it again. Then reply: done\n' \
           "$OUT/$page.src.html" "$(grep -v 'Look at:' <<<"$out")" \
-        | "${box[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files "${sys[@]}" --session "$J" >/dev/null 2>&1
+        | "${jail[@]}" "$@" pi -p --model "$model" --tools write,edit --no-context-files --agent-dir "$agent" "${sys[@]}" --session "$J" >/dev/null 2>&1
       out=$(node "$VE/kit/render.mjs" "$OUT/$page.src.html" --no-models 2>&1); }
     echo "$out"
-    # xdg-open = the WSL wrapper (wslview); detached, as render's own --open does.
-    # Only the models file's first line opens its page; the other lines still run and log (data collection).
-    [ "$tag" = "$show_tag" ] && [ -f "$OUT/$page.html" ] && setsid -f xdg-open "$OUT/$page.html" >/dev/null 2>&1
+    # Detached, as render's own --open does. Only the models file's first line opens its page; the other lines still
+    # run and log (data collection).
+    [ "$tag" = "$show_tag" ] && [ -f "$OUT/$page.html" ] && detach "$opener" "$OUT/$page.html" >/dev/null 2>&1
   fi
+  [ -n "$tmp" ] && rm -rf "$tmp"
   # The log is in $L already: keep its line range here, not a copy, or run files grow with the square of the turns.
   jq -c --arg r "<log> lines ${first:-1}-$end of $L </log>" 'if .type=="message" and .message.role=="user" and (.message.content[0].text // "" | startswith("<log>"))
     then .message.content[0].text |= ($r + (split("</log>") | last)) else . end' "$J" >"$J.tmp" && mv "$J.tmp" "$J"
-  echo "$(date -Is) $page ${res:-<no reply>}"
+  echo "$(now) $page ${res:-<no reply>}"
   # The script names the page (its id and the page's first <h1>), so the reply's wording never decides what is counted.
   [ -f "$OUT/$page.html" ] && printf '→ page: %s.html | %s\n' "$page" "$(grep -o '<h1[^>]*>[^<]*' "$OUT/$page.src.html" | head -1 | sed 's/<h1[^>]*>//')" | append >/dev/null
 }

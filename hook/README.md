@@ -18,7 +18,7 @@ What no similar project combined when this started: one persistent explainer con
 ```
 main turn ends
   └─ Claude Code runs the Stop hook: hook/explain.sh   (stdin JSON: last_assistant_message, transcript_path, cwd)
-       foreground: save stdin to in.XXXXXX, detach with `setsid -f`, exit 0 (Claude never waits)
+       foreground: save stdin to in.XXXXXX, detach (`setsid -f`; perl on macOS), exit 0 (Claude never waits)
        background:
          1. prompt = last real user prompt from the transcript (compact summaries skipped) + mid-turn messages (queued_command attachments)
          2. free filter: prompt < 5 chars, or a slash command → stop
@@ -32,7 +32,7 @@ main turn ends
               → the model calls write once: $VISUAL_EXPLAINER_OUTPUT_DIR/<id>-<tag>.src.html, or replies SKIP (no tool call)
               → the script renders: node kit/render.mjs <src>, whose visual check (headless Chromium) flags overlapping, overflowing, or tiny labels (at 1280px only: VISUAL_EXPLAINER_WIDTHS=1280)
               → if render fails: its ✗ lines go to run.log ("first render …"), ONE repair round in the same session (tools write,edit), render again
-              → the first line's page opens once (xdg-open, the wslview wrapper), the other lines only log; "→ page: <file> | <title>" goes into the session log
+              → the first line's page opens once (xdg-open, on WSL the wslview wrapper; `open` on macOS), the other lines only log; "→ page: <file> | <title>" goes into the session log
 ```
 
 ## Where things live
@@ -84,7 +84,7 @@ ls -t "$VISUAL_EXPLAINER_OUTPUT_DIR"/turn-*.html | head   # latest pages
 - **A fresh pi session every run** (HISTORY decision 28): the message is the whole log segment, which only grows, so the previous request is a prefix of the next one and the provider's prefix cache hits; the explainer never sees its own earlier page sources (it copied them), only their `→ page:` lines. The varying text (entry id, page path) goes last.
 - **pi gotchas:** a session file needs a header to open; cwd goes into the system prompt, so the hook runs from the data dir; `--no-context-files` keeps any CLAUDE.md/AGENTS.md out; a contract or doc edit applies from the next run; `--agent-dir pi-agent` plus `--no-extensions` keep the user's `~/.pi/agent` out (a package there once put its rules into the explainer's system prompt), and both are needed: pi's built-in extensions ship in the binary, not in the profile.
 - **Take the reply from `last_assistant_message`,** never from the transcript, which can still hold the previous turn at Stop time.
-- **Tools `write` (plus `edit` in the repair round), never `read` or bash, inside bwrap:** the log is untrusted input, so the explainer cannot run or read anything, and its writes last only in its run files (`runs/`) and the page dir: the rest of the data dir, `~/.pi` and `/tmp` take them in a throwaway layer, so nothing it writes there (the models file, a runner, a pi extension) runs later (a missing bwrap logs `ERROR` and the explainer is skipped, fail closed); everything it needs is in its system prompt and message; the script renders.
+- **Tools `write` (plus `edit` in the repair round), never `read` or bash, inside a box (Linux: bwrap; macOS: sandbox-exec):** the log is untrusted input, so the explainer cannot run or read anything, and its writes last only in its run files (`runs/`) and the page dir: the rest of the data dir, `~/.pi` and `/tmp` take them in a throwaway layer, so nothing it writes there (the models file, a runner, a pi extension) runs later (macOS has no overlay: writes there are denied, and pi gets a throwaway copy of its profile in a per-run TMPDIR; with neither box the hook logs `ERROR` and skips the explainer, fail closed); everything it needs is in its system prompt and message; the script renders.
 - **Masking** is regex only (sk-, gh tokens, xox, AKIA, AIza, 40+ char base64/hex): a shortcut; upgrade to gitleaks if turns carry secrets.
 
 ## Known limits
