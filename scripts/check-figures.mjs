@@ -140,6 +140,33 @@ assert.match(renderPage(page(Array.from({ length: 4 }, (_, i) => `<section><p cl
 assert.equal((renderPage(page(`<section><h2>Outer</h2><section><h2>Inner</h2></section></section>` + Array.from({ length: 3 }, (_, i) => `<section><h2>S${i}</h2></section>`).join(""))).html.match(/<nav[\s\S]*?<\/nav>/)[0].match(/<a /g) || []).length, 4);
 assert.match(route(nodes("a:1:1 b:2:1") + '<ve-edge from="b" to="a"/><ve-edge from="a" to="b"/>').html, /d="M280 60H156"[\s\S]*d="M156 36H280"/);
 
+// two vertical hops beside one column never share a line, in either order, and a line taken in one column never moves a hop in another
+const twoHops = route(nodes("a:1:1 c:1:2 b:1:3 d:1:4"), '<ve-edge from="a" to="b"/><ve-edge from="c" to="d"/>');
+assert.deepEqual(twoHops.warnings, []);
+assert.match(twoHops.html, /d="M156 48H218V288H156"[\s\S]*d="M156 168H242V408H156"/);
+const crossColumn = route(nodes("a1:1:1 m1:1:2 b1:1:3 a2:2:1 m2:2:2 b2:2:3"), '<ve-edge from="a2" to="b2"/><ve-edge from="a1" to="b1"/>');
+assert.deepEqual(crossColumn.warnings, []);
+assert.match(crossColumn.html, /d="M420 48H482V288H420"[\s\S]*d="M156 48H218V288H156"/);
+// a twin group keeps its own width clear: three hops between the same two boxes take three lanes right of the one already used
+const twinHops = route(nodes("a:1:1 c:1:2 b:1:3 d:1:4"), '<ve-edge from="a" to="b"/>' + '<ve-edge from="c" to="d"/>'.repeat(3));
+assert.deepEqual(twinHops.warnings, []);
+assert.match(twinHops.html, /d="M156 144H242V384H156"[\s\S]*d="M156 168H266V408H156"[\s\S]*d="M156 192H290V432H156"/);
+// the line a route records is the one it draws, so a later hop clears a twin route and a later route clears a twin hop
+const routeThenHop = route(nodes("a:1:1 m:2:1 c:1:2 t:1:3 b:2:3 d:1:4"), '<ve-edge from="a" to="b"/><ve-edge from="b" to="a"/><ve-edge from="c" to="d"/><ve-edge from="d" to="c"/>');
+assert.deepEqual(routeThenHop.warnings, []);
+assert.match(routeThenHop.html, /d="M156 156H254V396H156"[\s\S]*d="M156 420H278V180H156"/);
+const hopThenRoute = route(nodes("a:1:1 m:2:1 c:1:2 t:1:3 b:2:3 d:1:4"), '<ve-edge from="c" to="d"/><ve-edge from="d" to="c"/><ve-edge from="a" to="b"/><ve-edge from="b" to="a"/>');
+assert.match(hopThenRoute.warnings.join(), /from b to a runs under box c/);
+assert.match(hopThenRoute.html, /d="M156 156H206V396H156"[\s\S]*d="M156 420H230V180H156"[\s\S]*d="M74 80V96H338V256"/);
+// a label that pushes a hop off the column axis still counts: the later route steps across a row gap instead of landing beside it
+const labelledHop = route(nodes("a:1:1 m:2:1 c:1:2 t:1:3 b:2:3 d:1:4"), '<ve-edge from="c" to="d" label="abcdefghij abcdefghij"/><ve-edge from="a" to="b"/>');
+assert.deepEqual(labelledHop.warnings, []);
+assert.match(labelledHop.html, /d="M156 168H225V408H156"[\s\S]*d="M86 80V108H364V256"/);
+// every unrelated hop beside one column takes the next lane right, however many there are
+const threeHops = route(nodes("a:1:1 b:1:2 c:1:3 d:1:4 e:1:5 f:1:6"), '<ve-edge from="a" to="d"/><ve-edge from="b" to="e"/><ve-edge from="c" to="f"/>');
+assert.deepEqual(threeHops.warnings, []);
+assert.match(threeHops.html, /d="M156 48H218V408H156"[\s\S]*d="M156 168H242V528H156"[\s\S]*d="M156 288H266V648H156"/);
+
 // a cut never splits an emoji, a word is cut only at the widest box, a label below its arrow stays inside the drawing,
 // and a model's arrow labels size the gaps too (upstream's player fixture warned that two labels were wider than their arrow)
 const emoji = renderPage(page(`<figure><ve-flow label="l"><ve-node id="a" at="1 1">A</ve-node><ve-node id="b" at="2 1">B</ve-node><ve-edge from="a" to="b" label="aaaaaaaaaaaaa🚀bbbbbbbbbbbbb"/></ve-flow></figure>`)).html;
