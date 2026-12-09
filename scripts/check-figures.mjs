@@ -108,6 +108,8 @@ const secs = (n, extra = "") => page(`${extra}` + Array.from({ length: n }, (_, 
 const nav4 = renderPage(secs(4)).html;
 assert.match(nav4, /<nav class="ve-toc" aria-label="Sections"><div><a href="#s1">Step 1<\/a><a href="#keep">Step 2<\/a><a href="#s3">Step 3<\/a><a href="#s4">Step 4<\/a><\/div><span class="pos"><\/span><\/nav>\n<main>/);
 assert.match(nav4, /<section id="s1">/);
+// inside a wrapper the nav goes before <main> in that wrapper, so kit.css finds it with body:has(.ve-toc), not body > .ve-toc
+assert.match(renderPage(secs(4).replace("<main>", '<div class="wrap"><main>').replace("</main>", "</main></div>")).html, /<div class="wrap"><nav class="ve-toc"/);
 const brow = (n, lab) => page(Array.from({ length: n }, (_, i) => `<section><div class="sec-head"><p class="ve-label">${lab(i)}</p><h2>A long claim number ${i + 1} about this section</h2></div></section>`).join(""));
 assert.match(renderPage(brow(4, (i) => ["Cause", "Fix", "Cost", "Open"][i])).html, /<div><a href="#s1">Cause<\/a><a href="#s2">Fix<\/a><a href="#s3">Cost<\/a><a href="#s4">Open<\/a><\/div>/);
 assert.match(renderPage(brow(4, () => "Same")).html, /<a href="#s1">A long claim number 1…<\/a>/);
