@@ -110,8 +110,10 @@ explain() {
   local tag=$1 model=$2; shift 2
   local page="$id-$tag" J="$D/runs/$id-$tag.jsonl" res agent=$D/pi-agent tmp= jail=("${box[@]}")
   if [ "${box[0]}" = sandbox-exec ]; then   # macOS: a scratch dir stands in for bwrap's throwaway layers
-    tmp=$(readlink -f "$(mktemp -d)"); agent=$tmp/pi-agent; jail=(env TMPDIR="$tmp" "${box[@]}" -D "TMP=$tmp")
-    trap "rm -rf '$tmp'" EXIT; trap 'exit 1' HUP INT TERM; fi   # expanded now (local is gone at exit); it may hold keys
+    # A template: BSD mktemp -d alone ignores TMPDIR. Removed at the end of explain(); the trap only covers a kill (bash
+    # does not fire an EXIT trap set in a job started from `a || f &`, nor in any job on bash 3.2).
+    tmp=$(readlink -f "$(mktemp -d "${TMPDIR:-/tmp}/ve-box.XXXXXX")"); agent=$tmp/pi-agent; jail=(env TMPDIR="$tmp" "${box[@]}" -D "TMP=$tmp")
+    trap "rm -rf '$tmp'; exit 1" HUP INT TERM; fi   # it may hold keys: never leave it
   # A fresh profile copy before each pi call, as bwrap gives each call a fresh layer: a first call must not plant a
   # `!command` key in models.json for the repair call to run. -L: a copy, not the shared catalog.
   fresh() { [ -z "$tmp" ] || { rm -rf "$tmp" && mkdir -m 700 "$tmp" && cp -RL "$D/pi-agent" "$tmp/"; }; }
@@ -166,6 +168,7 @@ explain() {
   echo "$(now) $page ${res:-<no reply>}"
   # The script names the page (its id and the page's first <h1>), so the reply's wording never decides what is counted.
   [ -f "$OUT/$page.html" ] && printf '→ page: %s.html | %s\n' "$page" "$(grep -o '<h1[^>]*>[^<]*' "$OUT/$page.src.html" | head -1 | sed 's/<h1[^>]*>//')" | append >/dev/null
+  [ -z "$tmp" ] || rm -rf "$tmp"
 }
 
 # Models to run: $D/models, one `<tag> <model> [runner...]` per line, # comments (README "Models").
